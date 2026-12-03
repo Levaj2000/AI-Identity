@@ -3,12 +3,12 @@
 | Field         | Value                                                            |
 |---------------|------------------------------------------------------------------|
 | **Name**      | AID-EMIT-1                                                       |
-| **Version**   | 1.2.0-draft                                                      |
+| **Version**   | 1.3.0-draft                                                      |
 | **Status**    | Draft — open for conformance review                              |
-| **Date**      | 2026-10-12                                                       |
+| **Date**      | 2026-12-03                                                       |
 | **License**   | Apache-2.0 (same as the reference implementation)                |
-| **Reference implementation** | [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit) (adapter #1) |
-| **Conformance vectors** | [`SAMPLE-OUTPUT.md`](../../integrations/cpex-ocsf-audit/SAMPLE-OUTPUT.md), [`SAMPLE-OUTPUT-DECISIONS.md`](../../integrations/cpex-ocsf-audit/SAMPLE-OUTPUT-DECISIONS.md), [`SAMPLE-OUTPUT-PROVENANCE.md`](../../integrations/cpex-ocsf-audit/SAMPLE-OUTPUT-PROVENANCE.md); the `aid` names in the in-tree praxis port (section 12) |
+| **Reference implementation** | [`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit) (the in-tree port, section 12); [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit) is the original adapter and carries pre-1.3.0 records |
+| **Conformance vectors** | `SAMPLE-OUTPUT.md`, `SAMPLE-OUTPUT-DECISIONS.md` and `SAMPLE-OUTPUT-PROVENANCE.md` in the [reference implementation](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit) (section 12) |
 
 ---
 
@@ -53,7 +53,8 @@ Three conformance classes are defined (§12):
 - **Host** — the policy engine or gateway in which the emitter runs (e.g. the
   CPEX core, or PPE inside the Praxis gateway).
 - **Emitter** — the component that renders host activity and decisions as
-  AID-EMIT-1 records. The reference emitter is the `cpex-ocsf-audit` plugin.
+  AID-EMIT-1 records. The reference emitter is the `ocsf-audit` plugin in
+  praxis-proxy/policy, ported from this repository's `cpex-ocsf-audit`.
 - **Record** — one emitted OCSF event carrying an attestation entry.
 - **Chain** — the sequence of records sharing a `chain_uid`, linked by
   `prev_event` back-references bound into each record's fingerprint.
@@ -120,9 +121,12 @@ Rules:
    `aid.request_id` first and falls back to `cmf.request.request_id`.
 3. A fact with a native OCSF home MUST be emitted there and MUST NOT be
    repeated under `unmapped`; the prefixes name only facts OCSF has no field
-   for. The reference emitter's documented deviations from OCSF 1.9.0 (fields
-   it emits where the schema has no such member) are tracked in its README
-   and are not an exception to this rule; they move in a later revision.
+   for. The reference emitter's documented deviations from OCSF 1.10.0
+   (fields it emits where the schema has no such member) are tracked in its
+   README and are not an exception to this rule; they move in a later
+   revision. The signature bytes are the case in point: OCSF 1.10.0 gave
+   them a native home, so from 1.3.0 they ride there (section 5) and not
+   under `unmapped`.
 4. A prefix changes no covered-bytes rule. Every `aid.*` and `cmf.*` member
    sits inside the hashed bytes (section 4).
 5. Records carry no namespace marker; the members present identify the host
@@ -159,8 +163,10 @@ Out of scope, by design:
 ## 3. Record model
 
 A record is an **OCSF API Activity (class_uid 6003)** event.
-The reference emitter and conformance vectors set `metadata.version` to
-`1.9.0`; later OCSF schema additions do not silently change this wire format.
+Records MUST set `metadata.version` to `1.10.0`. Drafts before 1.3.0
+targeted `1.9.0`; section 13 says how a verifier treats those records. A
+later OCSF release changes this wire format only through a revision of this
+specification, never silently.
 
 - `metadata.profiles` MUST declare `"ai_operation"` and `"security_control"`,
   and MUST additionally declare `"record_integrity"` when chaining is enabled.
@@ -199,9 +205,13 @@ follows from the record as emitted:
    `uid`, `chain_uid`, `authority_uid`, and `prev_event` **remain present**:
    the record's chain position and claimed authority are inside the hashed
    input.
-2. Remove `unmapped.signature_b64` and `unmapped.signature_key_id` (the
-   signature and JWKS key-id locations in this 1.9.0 wire format, see section 5).
-   If this leaves `unmapped` empty, remove `unmapped` itself.
+2. Remove `unmapped.signature_key_id` (the JWKS key id, section 5) and
+   `unmapped.signature_b64` (where pre-1.3.0 records carry the signature
+   bytes). If this leaves `unmapped` empty, remove `unmapped` itself. A
+   1.3.0 record carries its signature bytes inside
+   `attestation_list[0].signatures`, which step 1 already removes, so the
+   covered bytes are produced by the same rule as before: no byte that was
+   covered becomes uncovered, and none that was uncovered becomes covered.
 3. Serialize canonically per RFC 8785 (JCS): object keys sorted, compact
    output, array order preserved.
 
@@ -266,24 +276,31 @@ identity-bound); when present it MUST be:
   serialized as DER, carried base64-encoded. Deterministic signing per
   RFC 6979 is RECOMMENDED (it makes emitter output reproducible, which the
   conformance vectors rely on).
-- The `attestation_list[0].signatures` entry carries the OCSF
-  `digital_signature` descriptor:
+- The `attestation_list[0].signatures[0]` entry is an OCSF
+  `digital_signature` carrying the descriptor and the signature bytes:
 
   ```json
   { "algorithm_id": 3, "algorithm": "ECDSA",
-    "serialization_id": 5, "serialization": "DSSE" }
+    "serialization_id": 5, "serialization": "DSSE",
+    "value": "<standard Base64 of the DER signature>" }
   ```
 
-- In this 1.9.0 wire format, signature bytes ride at
-  `unmapped.signature_b64` and the key identifier (the JWKS `kid`) at
-  `unmapped.signature_key_id`, **outside the hashed bytes** (section 4, step 2).
-  [ocsf-schema#1709](https://github.com/ocsf/ocsf-schema/pull/1709)
-  subsequently added optional `digital_signature.value` for standard-Base64
-  raw signature bytes, but did not add a generic key-id field.
-  `digital_signature.certificate` describes an X.509-style certificate
-  (including issuer and serial number), not a bare JWKS `kid`. Moving the
-  bytes to `value` requires a deliberate schema-version and format update;
-  it does not happen in this version, and the `kid` still needs a home.
+  `value` is the attribute OCSF 1.10.0 added for the signature bytes
+  ([ocsf-schema#1709](https://github.com/ocsf/ocsf-schema/pull/1709)):
+  standard Base64 (RFC 4648 section 4, padded) of the DER-encoded
+  `Ecdsa-Sig-Value`, the same bytes pre-1.3.0 records carried at
+  `unmapped.signature_b64`. OCSF describes `value` as the raw output of
+  `algorithm_id`; for ECDSA this format fixes that output as DER, not the
+  fixed-width `r || s` form JWS and COSE use. It sits inside `signatures`,
+  so it is **outside the hashed bytes** (section 4, step 1).
+- An emitter MUST NOT also write `unmapped.signature_b64`. The bytes now have
+  a native home (section 1.2, rule 3), and a second copy only gives a
+  verifier two values to disagree.
+- The key identifier (the JWKS `kid`) rides at `unmapped.signature_key_id`,
+  **outside the hashed bytes** (section 4, step 2). OCSF 1.10.0 still has no
+  generic key-id field: `digital_signature.certificate` describes an
+  X.509-style certificate (including issuer and serial number), not a bare
+  JWKS `kid`.
 
 Because the signed bytes include the attestation entry's `chain_uid`,
 `authority_uid`, and `prev_event`, the signature commits to the record's chain
@@ -483,9 +500,15 @@ this document, a verifier:
 2. Recomputes SHA-256 over those bytes; it MUST equal
    `attestation_list[0].fingerprint.value` (compared per the declared
    `encoding_id`).
-3. Verifies the base64/DER ECDSA-P256 signature at `unmapped.signature_b64`
-   over the DSSE PAE (§5) of the same bytes, using the key identified by
-   `unmapped.signature_key_id`.
+3. Locates the signature bytes: `attestation_list[0].signatures[0].value`
+   when that member is present, otherwise `unmapped.signature_b64` (a
+   pre-1.3.0 record). When `value` is present it is the signature, whatever
+   it holds: a malformed `value` fails verification and MUST NOT fall back
+   to `unmapped.signature_b64`, so a bad new field is never masked by an old
+   one. When both are present and differ, the verifier reads `value` and
+   surfaces the disagreement as a finding. It then verifies the base64/DER
+   ECDSA-P256 signature over the DSSE PAE (§5) of the same bytes, using the
+   key identified by `unmapped.signature_key_id`.
 4. For chain verification, additionally checks that each record's
    `prev_event.uid` and `prev_event.fingerprint.value` match the predecessor's
    `metadata.uid` and recomputed fingerprint, and that `stream_seq` is dense
@@ -495,16 +518,20 @@ this document, a verifier:
 The reference implementation ships this rule as running code
 (`sign::signing_input`, exercised by the `signed_event_verifies_offline` test
 and printed as the `// verify` lines of `cargo run --example emit_sample`).
-Even if a verifier knows the post-1.9.0 `digital_signature.value` field,
-the v1 procedure still reads `unmapped.signature_b64` and
-`unmapped.signature_key_id`; changing their placement requires a new
-signing-input rule, validator, and conformance vectors.
+The signing-input rule (§4) is unchanged by 1.3.0, so a verifier that
+implements step 3 checks records from every 1.x revision with one code
+path. `sign::signature_value` in the reference implementation and the
+standalone validator below both implement it.
 
 ## 12. Conformance and test vectors
 
 **Emitter conformance:** produces records satisfying §3–§9 that pass the §11
 procedure. The committed, deterministic outputs of the reference emitter are
-the initial conformance vectors:
+the conformance vectors. From 1.3.0 they are the copies in the reference
+implementation ([`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit)),
+regenerated for OCSF 1.10.0 with the signature bytes in
+`digital_signature.value`. The links below are the pre-1.3.0 copies in this
+repository, kept for verifiers that still read records from older builds:
 
 - [`SAMPLE-OUTPUT.md`](../../integrations/cpex-ocsf-audit/SAMPLE-OUTPUT.md) —
   dispatch records with chain + DSSE signatures (`emit_sample`).
@@ -527,17 +554,19 @@ the initial conformance vectors:
   unkeyed form, since that seam has no provenance key, and the file shows
   that delta.
 
-**Where the `aid` names are pinned.** The three files above are the vector
-set; a verifier that follows this list alone covers every member in section
-1.2. The reference emitter's home is the in-tree port in praxis-proxy/policy
+**Where the `aid` names are pinned.** The three files in the reference
+implementation are the vector set; a verifier that follows them alone covers
+every member in section 1.2. The reference emitter's home is the in-tree port in praxis-proxy/policy
 (`reference/plugins/ocsf-audit/`), and from 1.2.0 that tree's copies of the
 three files carry the `aid` names, regenerated from the same examples and
 pinned to this specification by commit from the crate's README. The copies
 under `integrations/cpex-ocsf-audit/` in this repository are the pre-1.2.0
 vectors and carry the retired `cpex` names until they are synced; the
 validator accepts both (section 1.1). Only the decision and provenance
-vectors change under the rename: the dispatch vector carries no `aid.*` or
-`cpex.*` member, so its fingerprints and signatures are unchanged.
+vectors changed under the 1.2.0 rename: the dispatch vector carries no
+`aid.*` or `cpex.*` member. Under 1.3.0 every vector changes, because
+`metadata.version` is inside the covered bytes; the signed dispatch vector
+also moves its signature bytes to `value`.
 
 A standalone validator ships at
 [`scripts/aid_emit1_validator.py`](../../scripts/aid_emit1_validator.py) —
@@ -569,18 +598,19 @@ each subsequent host port re-verifies it per
 Any deviation a port surfaces is a conformance finding to report upstream, not
 something for an emitter to silently absorb.
 
-**Verifier conformance:** implements §11 exactly; accepts every vector;
-rejects any vector with a flipped payload byte, a reordered record, a swapped
-`authority_uid`, or a renumbered `stream_seq`.
+**Verifier conformance:** implements §11 exactly; accepts every vector,
+the 1.3.0 vectors and the pre-1.3.0 copies alike; rejects any vector with a
+flipped payload byte, a reordered record, a swapped `authority_uid`, or a
+renumbered `stream_seq`; rejects a record whose `signatures[0].value` is
+malformed even when `unmapped.signature_b64` holds a valid signature; and
+reports a record whose two signature locations disagree.
 
 ## 13. Versioning
 
 - The spec version is `MAJOR.MINOR.PATCH`. Wire-visible changes to the
   covered-bytes rule, the canonical form, the envelope, or the vocabularies
   are MAJOR. Additive, ignorable fields are MINOR — 1.1.0 added the optional
-  step `detail` (section 9.2). A future move of signature bytes to
-  `digital_signature.value` needs its own format/version decision and
-  conformance updates; #1709's merge does not migrate v1. Editorial fixes
+  step `detail` (section 9.2). Editorial fixes
   are PATCH: 1.1.1 added the informative note on the content digest form
   (section 9.2), and 1.1.2 the provenance vector that exercises it
   (section 12); neither changes a covered byte or an existing vector.
@@ -598,6 +628,24 @@ rejects any vector with a flipped payload byte, a reordered record, a swapped
   rather than sorted-keys JSON, which a verifier built on a real JCS library
   already does. The vectors for the decision and provenance demos change
   under the rename; the dispatch vector does not.
+- 1.3.0-draft targets OCSF 1.10.0: `metadata.version` becomes `1.10.0`
+  (section 3), and the signature bytes move from `unmapped.signature_b64` to
+  `attestation_list[0].signatures[0].value` (section 5), the home
+  ocsf-schema#1709 gave them. The covered-bytes rule (section 4) is
+  unchanged, since both locations sit outside the covered bytes, as are the
+  canonical form, the algorithms and the vocabularies. Moving the bytes is
+  an envelope change, which the rule above makes MAJOR. This revision keeps
+  the 1.x line because the verifier rule (section 11, step 3) reads both
+  locations, so every pre-1.3.0 record still verifies under 1.3.0, and the
+  two verifiers known to exist (the reference implementation's and the
+  standalone validator) implement that rule. A verifier written for 1.2
+  that reads only `unmapped.signature_b64` finds no signature on a 1.3.0
+  record and must be updated to step 3; it does not otherwise change. The
+  first release to emit 1.3.0 records is the praxis port's 0.9.0.
+  An emitter MUST NOT produce the pre-1.3.0 location (section 5). A verifier
+  MUST accept a record declaring `metadata.version` `1.9.0` with its
+  signature at `unmapped.signature_b64`, since earlier releases emitted
+  exactly that, and SHOULD NOT reject a record on `metadata.version` alone.
 - Records do not carry a spec-version field in v1; the emitted enum
   descriptors (`fingerprint.serialization_id`, `digital_signature.*`) are the
   wire-level self-description, and the OCSF schema version rides at
@@ -613,15 +661,16 @@ rejects any vector with a flipped payload byte, a reordered record, a swapped
 
 - OCSF schema — API Activity (6003), `ai_operation` / `security_control` /
   `record_integrity` profiles; attestation shape per ocsf-schema #1661
-  (merged in 1.9.0); optional signature-bytes field added after 1.9.0 by
-  [#1709](https://github.com/ocsf/ocsf-schema/pull/1709), with no generic
-  key-id field.
+  (merged in 1.9.0); `digital_signature.value` for the signature bytes added
+  in 1.10.0 by [#1709](https://github.com/ocsf/ocsf-schema/pull/1709), with no
+  generic key-id field.
 - RFC 8785 — JSON Canonicalization Scheme (JCS).
 - DSSE — Dead Simple Signing Envelope, v1 PAE.
 - RFC 6979 — Deterministic ECDSA.
 - RFC 2119 / RFC 8174 — conformance key words.
 - Reference implementation and vectors:
-  [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit).
+  [`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit); pre-1.3.0
+  adapter and vectors: [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit).
 - Host seam: cpex PR #166 (canonical until the praxis seam lands — see the
   sequencing rule in
   [`PRAXIS-PORT-PLAN.md`](../../integrations/cpex-ocsf-audit/PRAXIS-PORT-PLAN.md)).
