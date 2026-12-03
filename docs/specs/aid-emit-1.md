@@ -3,7 +3,7 @@
 | Field         | Value                                                            |
 |---------------|------------------------------------------------------------------|
 | **Name**      | AID-EMIT-1                                                       |
-| **Version**   | 1.3.0-draft                                                      |
+| **Version**   | 1.4.0-draft                                                      |
 | **Status**    | Draft — open for conformance review                              |
 | **Date**      | 2026-12-03                                                       |
 | **License**   | Apache-2.0 (same as the reference implementation)                |
@@ -307,6 +307,74 @@ Because the signed bytes include the attestation entry's `chain_uid`,
 position and claimed authority — a spliced, reordered, or re-attributed record
 fails verification without any reference to storage.
 
+### 5.1 Post-quantum chain seals
+
+Added in 1.4.0. A record MAY carry additional signatures after
+`signatures[0]`. They exist so a chain can be sealed by a post-quantum
+signature without changing anything a 1.3.0 verifier reads.
+
+- `signatures[0]` is unchanged: when a record is signed it is the ECDSA
+  entry above, and the rules of this section never replace it.
+- Each entry in `signatures[1..]` is an OCSF `digital_signature` with
+  `algorithm_id 99` (Other), `algorithm` naming the scheme exactly as in the
+  table below, `serialization_id 5` (DSSE), and `value` holding the standard
+  Base64 (RFC 4648 section 4, padded) of the raw signature bytes:
+
+  ```json
+  { "algorithm_id": 99, "algorithm": "ML-DSA-65",
+    "serialization_id": 5, "serialization": "DSSE",
+    "value": "<standard Base64 of the 3309-byte signature>" }
+  ```
+
+  | `algorithm` | Standard | Signature bytes | Public key bytes |
+  |---|---|---|---|
+  | `ML-DSA-65` | FIPS 204, pure | 3309 | 1952 |
+  | `ML-DSA-87` | FIPS 204, pure | 4627 | 2592 |
+  | `SLH-DSA-SHA2-128s` | FIPS 205, pure | 7856 | 32 |
+
+- The signed message is the DSSE PAE of the covered bytes (section 4), the
+  same message `signatures[0]` signs, with an empty context string. Every
+  signature entry sits outside the covered bytes, so adding one changes no
+  fingerprint and no ECDSA signature.
+- A record MUST NOT carry `signatures[1..]` unless it also carries
+  `signatures[0]`, and MUST NOT carry two entries with the same `algorithm`.
+- The record names no key for an additional signature. The authority
+  publishes its post-quantum public keys beside its ECDSA JWKS, bound to the
+  same `authority_uid` (as JWKs of key type `AKP`, for example, per the IETF
+  COSE drafts for ML-DSA and SLH-DSA), and a verifier tries the keys it holds
+  for that `authority_uid` and `algorithm`. An authority SHOULD keep at most
+  two keys per algorithm valid at once (current and previous), which bounds
+  that search. A key id is deliberately absent: a new `unmapped` member would
+  sit inside the covered bytes for a 1.3.0 verifier, which strips only
+  `signature_b64` and `signature_key_id`, and would break it.
+
+**What a seal covers.** Each record's covered bytes include
+`prev_event.fingerprint`, the SHA-256 of its predecessor's covered bytes
+(section 6). A verified post-quantum signature on record *k* therefore binds
+records 1 to *k* of the chain, provided the verifier has also checked the
+hash links between them (section 11, step 4). The security of the earlier
+records then rests on SHA-256 and the post-quantum scheme, not on ECDSA. An
+emitter does not need to sign every record twice; it seals the chain head.
+
+**Cadence.** An emitter that seals SHOULD seal the last record of every
+flush or batch it delivers, SHOULD seal at least once every 60 seconds while
+records are flowing, and SHOULD seal the last record before a clean
+shutdown. Records after the last seal remain protected by ECDSA alone until
+the next seal.
+
+**Stripping.** Additional signatures are outside every hashed byte, so
+removing one leaves a record that still verifies under section 11, steps 1
+to 4. A record cannot prove that it once carried a seal. Downgrade
+protection is therefore verifier policy: a verifier that requires
+post-quantum coverage MUST be configured with the algorithms and the maximum
+unsealed run it accepts, and MUST report records beyond that run as a
+finding rather than accept them silently.
+
+**Unknown algorithms.** A verifier MUST ignore an additional signature whose
+`algorithm` it does not implement, reporting it at most as information. A
+verifier MUST NOT treat an unverifiable additional signature as a failure of
+`signatures[0]`.
+
 ## 6. Chain fields and record identity
 
 Every chained record carries exactly one attestation entry at
@@ -515,6 +583,16 @@ this document, a verifier:
    per `(epoch, stream_id)` and opens at `0` (§7). A mismatch, a gap, or a
    missing head is a finding to surface, never to repair silently.
 
+5. For post-quantum seals (section 5.1), verifies each entry of
+   `signatures[1..]` whose `algorithm` it implements, over the same DSSE
+   PAE, against the keys published for the record's `authority_uid` and
+   that algorithm. A seal that fails to verify under every such key is a
+   finding. A verified seal on record *k* extends to every record before
+   it whose hash link (step 4) the verifier checked. A verifier that
+   enforces post-quantum coverage reports the records after the last
+   verified seal of each chain, and fails them once the run exceeds its
+   configured limit.
+
 The reference implementation ships this rule as running code
 (`sign::signing_input`, exercised by the `signed_event_verifies_offline` test
 and printed as the `// verify` lines of `cargo run --example emit_sample`).
@@ -585,6 +663,23 @@ skipped. Its test suite exercises the §12 verifier-conformance cases:
 accept the vectors; reject a flipped payload byte, a reordered record, a
 swapped `authority_uid`, and a renumbered `stream_seq`.
 
+**Post-quantum seals (1.4.0).** A 1.4.0 verifier also accepts a record
+carrying `signatures[1..]` (section 5.1) and verifies every seal whose
+algorithm it implements; it rejects a seal that does not verify under the
+authority's keys for its algorithm, a seal whose `value` is not valid
+Base64 or has the wrong length for its algorithm, and seals on a record
+without `signatures[0]`. A 1.3.0 verifier that reads only `signatures[0]`
+accepts the same records unchanged. The standalone validator verifies
+`SLH-DSA-SHA2-128s` seals with the Python standard library and `ML-DSA-*`
+seals when the `cryptography` package (with ML-DSA support) is installed;
+public keys are passed with `--pq-key ALGORITHM=PATH`, and the validator
+reports the unsealed run at the end of each chain:
+
+```bash
+python3 scripts/aid_emit1_validator.py records.ndjson --key pubkey.pem \
+    --pq-key SLH-DSA-SHA2-128s=authority.slhdsa.pub
+```
+
 **Host-seam conformance:** the registration contract (§10), the decision and
 step vocabularies delivered intact (§9), stream stamps and the per-request id
 delivered for inclusion in the hashed bytes (§7–§8), and the **additive
@@ -646,6 +741,14 @@ reports a record whose two signature locations disagree.
   MUST accept a record declaring `metadata.version` `1.9.0` with its
   signature at `unmapped.signature_b64`, since earlier releases emitted
   exactly that, and SHOULD NOT reject a record on `metadata.version` alone.
+- 1.4.0-draft adds post-quantum chain seals (section 5.1): optional
+  additional signatures in `signatures[1..]`, outside the covered bytes. It
+  is MINOR by the rule above. No covered byte, no vector and no existing
+  member changes, and a 1.3.0 verifier reads only `signatures[0]` and
+  accepts sealed records unchanged. OCSF has no `digital_signature`
+  algorithm enum value for ML-DSA or SLH-DSA yet, so seals use
+  `algorithm_id 99` with the scheme named in `algorithm`; when OCSF adds
+  values, a later revision will move to them and keep accepting 99.
 - Records do not carry a spec-version field in v1; the emitted enum
   descriptors (`fingerprint.serialization_id`, `digital_signature.*`) are the
   wire-level self-description, and the OCSF schema version rides at
