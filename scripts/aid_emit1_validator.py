@@ -24,9 +24,12 @@ What it checks, by spec section:
   is rejected; a non-finite number, which JSON cannot carry, is
   `E-JCS-NUMBER`.
 - **§5/§11 signature** — with ``--key``, verifies the DER ECDSA-P256
-  signature at `unmapped.signature_b64` over the DSSE PAE of the same
-  covered bytes, and checks the `digital_signature` descriptor enums
-  (algorithm 3 = ECDSA, serialization 5 = DSSE).
+  signature over the DSSE PAE of the same covered bytes, and checks the
+  `digital_signature` descriptor enums (algorithm 3 = ECDSA,
+  serialization 5 = DSSE). The signature is read from OCSF 1.10's
+  `attestation_list[0].signatures[0].value` when that key is present,
+  else from `unmapped.signature_b64`; both present with different values
+  is warned as `W-SIG-BOTH`. Both locations are outside the covered bytes.
 - **§6/§7/§11.4 chain** — per `chain_uid`: genesis omits `prev_event`;
   each successor's `prev_event.uid` / `.fingerprint.value` match the
   predecessor's `metadata.uid` / recomputed fingerprint; duplicate
@@ -80,7 +83,7 @@ if sys.version_info < (3, 10):  # noqa: UP036 — the check is the point
 
 from dataclasses import dataclass, field  # noqa: E402 — after the version gate
 
-SPEC = "AID-EMIT-1 v1.2.0-draft (docs/specs/aid-emit-1.md)"
+SPEC = "AID-EMIT-1 v1.3.0-draft (docs/specs/aid-emit-1.md)"
 DSSE_PAYLOAD_TYPE = b"application/vnd.ocsf.event+json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -180,6 +183,34 @@ def covered_bytes(event: dict) -> bytes:
         if not un:
             ev.pop("unmapped", None)
     return canonical_bytes(ev)
+
+
+SIG_VALUE_PATH = "attestation_list[0].signatures[0].value"
+SIG_LEGACY_PATH = "unmapped.signature_b64"
+
+
+def signature_location(ev: dict) -> tuple[object, str | None, bool]:
+    """Find the base64 DER signature: ``(value, path, conflict)``.
+
+    OCSF 1.10.0 added ``digital_signature.value`` (ocsf-schema #1709), where
+    AID-EMIT-1 1.3.0 records carry the signature; pre-1.3.0 records carry it
+    in ``unmapped.signature_b64`` (§11 step 3). If the 1.10 key is present it is the
+    signature, whatever it holds: a malformed ``value`` is an error, never a
+    reason to fall back to the old field. ``conflict`` is True when both are
+    present and differ. ``path`` is None for an unsigned record.
+    """
+    un = ev.get("unmapped")
+    legacy = un.get("signature_b64") if isinstance(un, dict) else None
+    atts = ev.get("attestation_list")
+    att = atts[0] if isinstance(atts, list) and atts else None
+    sigs = att.get("signatures") if isinstance(att, dict) else None
+    first = sigs[0] if isinstance(sigs, list) and sigs else None
+    if isinstance(first, dict) and "value" in first:
+        value = first["value"]
+        return value, SIG_VALUE_PATH, legacy is not None and legacy != value
+    if legacy is not None:
+        return legacy, SIG_LEGACY_PATH, False
+    return None, None, False
 
 
 def dsse_pae(payload: bytes) -> bytes:
@@ -392,7 +423,9 @@ def check_record(ev: dict, idx: int, out: Findings, pubkey=None) -> str | None:
         if not att.get(req):
             out.error("E-ATT-FIELD", idx, f"attestation_list[0].{req} missing (§6)")
 
-    signed = isinstance(ev.get("unmapped"), dict) and "signature_b64" in ev["unmapped"]
+    un = ev.get("unmapped") if isinstance(ev.get("unmapped"), dict) else {}
+    sig_b64, sig_path, sig_conflict = signature_location(ev)
+    signed = sig_path is not None
     if signed and not att.get("authority_uid"):
         out.error("E-AUTHORITY", idx, "signed record without attestation authority_uid (§6)")
 
@@ -454,13 +487,22 @@ def check_record(ev: dict, idx: int, out: Findings, pubkey=None) -> str | None:
                 out.error("E-SIG-ALG", idx, "digital_signature.algorithm_id != 3 (ECDSA) (§5)")
             if descriptor.get("serialization_id") != 5:
                 out.error("E-SIG-SER", idx, "digital_signature.serialization_id != 5 (DSSE) (§5)")
-        if "signature_key_id" not in ev["unmapped"]:
+        if "signature_key_id" not in un:
             out.warn("W-SIG-KID", idx, "signature present without unmapped.signature_key_id (§5)")
+        if sig_conflict:
+            out.warn(
+                "W-SIG-BOTH",
+                idx,
+                f"signature in both {SIG_VALUE_PATH} and {SIG_LEGACY_PATH} with different "
+                f"values; read from {SIG_VALUE_PATH}",
+            )
         if pubkey is not None:
             try:
-                der = base64.b64decode(ev["unmapped"]["signature_b64"], validate=True)
+                if not isinstance(sig_b64, str):
+                    raise ValueError("not a string")
+                der = base64.b64decode(sig_b64, validate=True)
             except (binascii.Error, ValueError):
-                out.error("E-SIG-B64", idx, "unmapped.signature_b64 is not valid base64")
+                out.error("E-SIG-B64", idx, f"{sig_path} is not valid base64")
             else:
                 if ecdsa_p256_sha256_verify(pubkey, dsse_pae(covered_bytes(ev)), der):
                     out.info(
