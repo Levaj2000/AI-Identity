@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import { ConsoleShell } from "@/components/console/chrome";
 import { ArtifactSheet, CheckpointStrip } from "@/components/console/ui";
-import { checkpoint, envelope, manifest, proofs, verification } from "@/lib/console/bundle";
+import {
+  checkpoint,
+  envelope,
+  manifest,
+  proofs,
+  signatureBytes,
+  verification,
+  verifiedTiers,
+} from "@/lib/console/bundle";
 import { instant, num, shortDigest } from "@/lib/console/format";
 
 /** The one signature in the manifest, shortened to what identifies it. */
 const signature = envelope.signatures[0];
-const signatureLabel = `${signature.keyid} · ${
-  Buffer.from(signature.sig, "base64").length
-} byte DER ECDSA P-256`;
+const signatureLabel = `${signature.keyid} · ${signatureBytes(signature)} byte DER ECDSA P-256`;
 
-/** Which tiers the verifier passed, in its own words; never a fixed string. */
-const verifiedTiers = (["P", "K", "W"] as const).filter(
-  (tier) => verification.tiers[tier].outcome === "VERIFIED",
-);
 const stripOutcome =
   verifiedTiers.length === 0
     ? `result: ${verification.result}`

@@ -111,13 +111,47 @@ export interface Tombstone {
   pruned_at: string;
 }
 
+/** The signed statement inside a checkpoint's DSSE envelope. */
+export interface CheckpointPayload {
+  schema_version: number;
+  org_id: string;
+  tree_size: number;
+  merkle_root: string;
+  first_audit_id: number;
+  last_audit_id: number;
+  signed_at: string;
+  signer_key_id: string;
+}
+
+/** The audit-chain row a reaper run wrote when it pruned; it anchors the tombstones. */
+export interface TombstoneReceipt {
+  id: string;
+  event_type: string;
+  payload: { count: number; merkle_root: string };
+  created_by: string;
+  created_at: string;
+  audit_log_id: number | null;
+}
+
+/**
+ * A checkpoint a tombstone cites, with the tree frozen at prune time. `leaves` and
+ * `audit_log_ids` are unsigned; the verifier binds them to the signed root and tree size.
+ */
+export interface CitedCheckpoint {
+  merkle_root: string;
+  envelope: DsseEnvelope;
+  audit_log_ids: number[];
+  leaves: string[];
+  mirror_commit: string | null;
+}
+
 export interface RetentionDocument {
   format: string;
   org_id: string;
   range: { first_audit_id: number; last_audit_id: number };
   tombstones: Tombstone[];
-  receipts: unknown[];
-  checkpoints: unknown[];
+  receipts: TombstoneReceipt[];
+  checkpoints: CitedCheckpoint[];
 }
 
 /** Section 7 of the bundle format. `PRE-V1` is Tier P only: a bundle with no manifest. */
@@ -165,7 +199,7 @@ export interface VerifyResult {
 const json = <T,>(module: unknown): T =>
   ((module as { default?: unknown }).default ?? module) as T;
 
-const decodePayload = <T,>(envelope: DsseEnvelope): T =>
+export const decodePayload = <T,>(envelope: DsseEnvelope): T =>
   JSON.parse(Buffer.from(envelope.payload, "base64").toString("utf8")) as T;
 
 export const envelope = json<DsseEnvelope>(manifestEnvelope);
@@ -203,3 +237,24 @@ export const tombstoneFor = (id: number) =>
 
 /** How many rows the verifier could not anchor, so the screen can say it plainly. */
 export const pendingIds = proofs.pending;
+
+/** Decoded bytes of a base64 signature, for stating its size. No verification happens here. */
+export const signatureBytes = (signature: DsseSignature) =>
+  Buffer.from(signature.sig, "base64").length;
+
+/** The inclusion proof the bundle carries for an exported row, if it is anchored. */
+export const proofFor = (id: number) =>
+  proofs.proofs.find((proof) => proof.audit_id === id) ?? null;
+
+/** The receipt a tombstone names, looked up by id as the verifier does. */
+export const receiptFor = (tombstone: Tombstone) =>
+  retention.receipts.find((receipt) => receipt.id === tombstone.event_id) ?? null;
+
+/** The frozen checkpoint a tombstone cites, looked up by root as the verifier does. */
+export const citedCheckpointFor = (tombstone: Tombstone) =>
+  retention.checkpoints.find((entry) => entry.merkle_root === tombstone.merkle_root) ?? null;
+
+/** Tiers the verifier passed, for sentences that must not outlive the result they state. */
+export const verifiedTiers = (["P", "K", "W"] as const).filter(
+  (tier) => verification.tiers[tier].outcome === "VERIFIED",
+);

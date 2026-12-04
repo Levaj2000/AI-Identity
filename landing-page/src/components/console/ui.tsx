@@ -88,3 +88,31 @@ export function CheckpointStrip({
     </div>
   );
 }
+
+/** A label-and-value list inside a sheet: the record's own fields, one per line. */
+export function FieldList({
+  rows,
+}: {
+  rows: Array<{ label: string; value: React.ReactNode; hint?: string }>;
+}) {
+  return (
+    <dl>
+      {rows.map((row) => (
+        <div
+          key={row.label}
+          className="flex flex-col gap-0.5 border-b border-hairline-soft px-4 py-2.5 last:border-b-0 lg:min-h-10 lg:flex-row lg:items-baseline lg:gap-4 lg:py-2"
+        >
+          <dt className="text-label caps text-ink-tertiary lg:w-[164px] lg:shrink-0">{row.label}</dt>
+          <dd className="min-w-0 font-console-mono text-meta [overflow-wrap:anywhere]">
+            {row.value}
+            {row.hint ? (
+              <span className="mt-0.5 block font-console text-[12px] text-ink-tertiary">
+                {row.hint}
+              </span>
+            ) : null}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
