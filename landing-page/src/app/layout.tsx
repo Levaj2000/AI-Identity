@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
-import Nav from "@/components/Nav";
-import Footer from "@/components/Footer";
+import SiteChrome from "@/components/SiteChrome";
 import "@/framer/styles.css";
 import "./globals.css";
 
@@ -45,15 +44,8 @@ export default function RootLayout({
   return (
     <html lang="en" className={inter.variable}>
       <body className="min-h-screen bg-[rgb(4,7,13)] text-[rgb(213,219,230)]">
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[rgb(166,218,255)] focus:text-[rgb(4,7,13)] focus:rounded-lg focus:font-medium focus:text-sm"
-        >
-          Skip to main content
-        </a>
-        <Nav />
-        <main id="main-content">{children}</main>
-        <Footer />
+        {/* Chrome (skip link, nav, main, footer) for the site; the console paints its own. */}
+        <SiteChrome>{children}</SiteChrome>
         <Analytics />
         <SpeedInsights />
       </body>

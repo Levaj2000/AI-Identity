@@ -2,8 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+  Verification Registry tokens — the console's design system.
+
+  Declared as CSS variables because the console reads them two ways: as Tailwind colours
+  (`text-ink`, `border-hairline`) and inside arbitrary values
+  (`shadow-[inset_0_-1px_0_var(--color-ink)]`). One declaration, both paths.
+  Source of record: docs/console/verification-registry.ds in the console branch.
+*/
+:root {
+  --color-canvas: #ffffff;
+  --color-ink: #222222;
+  --color-ink-deep: #101010;
+  --color-ink-body: #3d444c;
+  --color-ink-secondary: #565f69;
+  /* 4.96:1 on white — the palette's floor for 11–13px labels. */
+  --color-ink-tertiary: #68717b;
+  --color-hairline: #d6dbe0;
+  --color-hairline-soft: #e8ecef;
+  --color-connector: #c9d0d7;
+  --color-plan-line: #dfe5ea;
+  --color-well: #e9edf0;
+  --color-plan-well: #f4f6f8;
+  --color-ghost-line: #b8c0c8;
+  --color-steel: #95a3b3;
+  --color-aqua: #84dcc6;
+  --color-aqua-ink: #15211e;
+  --color-aqua-deep: #28453e;
+  --color-grape: #4b4e6d;
+}
+
 /* Global focus-visible ring for keyboard accessibility (WCAG 2.4.7) */
 *:focus-visible {
   outline: 2px solid rgb(166, 218, 255);
   outline-offset: 2px;
+}
+
+/*
+  The console is a light document surface inside a dark site. It paints its own paper and
+  takes the ink-violet focus ring, so a keyboard reader can tell which surface they are on.
+*/
+.console-surface {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.console-surface :focus-visible {
+  outline: 2px solid var(--color-grape);
+  outline-offset: 2px;
+}
+
+.console-surface ::selection {
+  background-color: var(--color-aqua);
+  color: var(--color-aqua-ink);
+}
+
+@layer components {
+  /* Uppercase column headers and field labels share one convention. */
+  .caps {
+    text-transform: uppercase;
+  }
 }
