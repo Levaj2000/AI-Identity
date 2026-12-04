@@ -181,5 +181,24 @@ export const jwks = json<{
 /** The checkpoint the proofs cite — the first (and in this bundle only) signed root. */
 export const checkpoint = checkpoints[0];
 
+/**
+ * Ids the manifest's range claims but the record no longer holds.
+ *
+ * A gap is not an absence: each missing id must be bridged by a tombstone, or the verifier
+ * reports an unaccounted deletion. Computing it from the range and the rows is what lets the
+ * Chain screen show the hole instead of quietly listing eleven of twelve.
+ */
+export const missingIds: number[] =
+  manifest.range === null
+    ? []
+    : Array.from(
+        { length: manifest.range.last_audit_id - manifest.range.first_audit_id + 1 },
+        (_, offset) => manifest.range!.first_audit_id + offset,
+      ).filter((id) => !report.events.some((row) => row.id === id));
+
+/** The tombstone that bridges a gap, if the bundle carries one. */
+export const tombstoneFor = (id: number) =>
+  retention.tombstones.find((tombstone) => tombstone.audit_id === id) ?? null;
+
 /** How many rows the verifier could not anchor, so the screen can say it plainly. */
 export const pendingIds = proofs.pending;

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, FolderOpen, ShieldCheck } from "lucide-react";
+import { Check, FolderOpen, ListChecks, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { manifest } from "@/lib/console/bundle";
 
@@ -12,6 +12,7 @@ import { manifest } from "@/lib/console/bundle";
  */
 const nav = [
   { label: "Case File", href: "/console", icon: FolderOpen },
+  { label: "Chain", href: "/console/chain", icon: ListChecks },
   { label: "Verification", href: "/console/verify", icon: ShieldCheck },
 ] as const;
 
@@ -104,7 +105,7 @@ export function ConsoleShell({
 
       <nav
         aria-label="Console sections"
-        className="fixed inset-x-4 bottom-5 z-30 grid h-16 grid-cols-2 rounded-sheet border border-steel bg-canvas lg:hidden"
+        className="fixed inset-x-4 bottom-5 z-30 grid h-16 grid-cols-3 rounded-sheet border border-steel bg-canvas lg:hidden"
       >
         {nav.map((item) => {
           const Icon = item.icon;
