@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import { ConsoleShell } from "@/components/console/chrome";
 import { ArtifactSheet, CheckpointStrip } from "@/components/console/ui";
-import { cn } from "@/lib/cn";
 import {
   checkpoint,
-  manifest,
   missingIds,
   proofs,
   report,
@@ -27,6 +25,9 @@ export const metadata: Metadata = {
  */
 export default function ChainPage() {
   const rows = report.events;
+  const hashesCoincide = rows.every((row) => row.entry_hash === row.entry_hash_org);
+  const treeSize = proofs.proofs[0]?.tree_size ?? 0;
+  const present = `${num(rows.length)} ${rows.length === 1 ? "row" : "rows"} present`;
   const verification = report.chain_verification as {
     valid: boolean;
     chain_valid: boolean;
@@ -38,8 +39,8 @@ export default function ChainPage() {
   return (
     <ConsoleShell current="Chain">
       <div className="flex flex-col gap-1 lg:flex-row lg:items-baseline lg:gap-3">
-        <h1 className="font-display text-[30px] leading-none text-ink lg:text-heading">Chain</h1>
-        <span className="font-mono text-label text-ink-secondary">{report.report_id}</span>
+        <h1 className="font-console-display text-[30px] leading-none text-ink lg:text-heading">Chain</h1>
+        <span className="font-console-mono text-label text-ink-secondary">{report.report_id}</span>
         <span className="text-label text-ink-secondary">
           <span className="tabular-nums">{num(rows.length)}</span> entries
         </span>
@@ -47,12 +48,14 @@ export default function ChainPage() {
 
       <p className="mt-2 max-w-[640px] text-body-sm text-ink-secondary">
         Each row is on two chains: the <strong className="font-medium text-ink">org chain</strong>,
-        whose sequence proves nothing in this organisation&apos;s record is missing, and the{" "}
+        whose contiguous sequence is this organisation&apos;s completeness claim, and the{" "}
         <strong className="font-medium text-ink">platform chain</strong>, shared by every tenant.
-        Tier K walks the org chain row by row. In this bundle the two hashes are identical —
-        the test factory writes both from one preimage — so the two columns match. A production
-        org chain is keyed independently, and re-forging it without the platform chain is exactly
-        what Tier P catches.
+        Tier P checks the org chain&apos;s stored links and sequence without any secret. Tier K
+        recomputes each org-chain hash under the org verify key. The platform chain is not
+        recomputed by any tier: only the platform holds its key.
+        {hashesCoincide
+          ? " In this sample both columns match, because the fixture builder writes both chains from one preimage. Production chains are keyed independently."
+          : null}
       </p>
 
       <section aria-label="Report" className="mt-6 max-w-[880px]">
@@ -63,9 +66,9 @@ export default function ChainPage() {
               { label: "Generated", value: instant(report.generated_at), mono: true },
               {
                 label: "Entries",
-                value: `${num(verification.total_entries)} in range, ${num(
+                value: `${num(verification.total_entries)} exported, ${num(
                   verification.entries_verified,
-                )} present`,
+                )} verified by the platform`,
                 mono: true,
               },
               { label: "Report signature", value: shortDigest(report.report_signature as string, 8, 6), mono: true },
@@ -77,7 +80,7 @@ export default function ChainPage() {
                 <dt className="text-label caps text-ink-tertiary lg:w-[164px] lg:shrink-0">
                   {row.label}
                 </dt>
-                <dd className="min-w-0 font-mono text-meta [overflow-wrap:anywhere]">{row.value}</dd>
+                <dd className="min-w-0 font-console-mono text-meta [overflow-wrap:anywhere]">{row.value}</dd>
               </div>
             ))}
           </dl>
@@ -85,7 +88,7 @@ export default function ChainPage() {
             {/* No aqua chip here: the checkpoint band at the foot is this screen's one aqua
                 moment, and the report's own message says the same thing in words. */}
             <span className="text-label text-ink-secondary">{verification.message}</span>
-            <span className="ml-auto font-mono text-label text-ink-tertiary">
+            <span className="ml-auto font-console-mono text-label text-ink-tertiary">
               {verification.entries_verified} / {verification.total_entries} verified
             </span>
           </div>
@@ -97,18 +100,18 @@ export default function ChainPage() {
         {rows.map((row) => (
           <li key={row.id} className="border-b border-hairline-soft py-3">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="font-mono text-label tabular-nums text-ink-secondary">
+              <span className="font-console-mono text-label tabular-nums text-ink-secondary">
                 {row.id}
               </span>
-              <span className="font-mono text-meta">{row.endpoint}</span>
+              <span className="font-console-mono text-meta">{row.endpoint}</span>
             </div>
             <div className="mt-1 flex items-baseline justify-between gap-3">
               <span className="text-label">{row.decision}</span>
-              <span className="font-mono text-meta tabular-nums text-ink-secondary">
+              <span className="font-console-mono text-meta tabular-nums text-ink-secondary">
                 {row.cost_estimate_usd === null ? "—" : money(row.cost_estimate_usd)}
               </span>
             </div>
-            <p className="mt-1 font-mono text-[12px] [overflow-wrap:anywhere] break-all text-ink-tertiary">
+            <p className="mt-1 font-console-mono text-[12px] [overflow-wrap:anywhere] break-all text-ink-tertiary">
               {shortDigest(row.entry_hash_org)}
             </p>
           </li>
@@ -118,7 +121,7 @@ export default function ChainPage() {
           return (
             <li key={`gap-${id}`} className="border-b border-hairline-soft bg-well py-3">
               <div className="flex items-baseline justify-between gap-3">
-                <span className="font-mono text-label tabular-nums text-ink-secondary">{id}</span>
+                <span className="font-console-mono text-label tabular-nums text-ink-secondary">{id}</span>
                 <span className="text-label">pruned</span>
               </div>
               <p className="mt-1 text-[12px] text-ink-secondary">
@@ -170,12 +173,12 @@ export default function ChainPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="h-12 border-b border-hairline-soft">
-                <td className="px-2 font-mono text-meta tabular-nums lg:px-3.5">{row.id}</td>
-                <td className="px-2 font-mono text-meta text-ink-secondary lg:px-3.5">
+                <td className="px-2 font-console-mono text-meta tabular-nums lg:px-3.5">{row.id}</td>
+                <td className="px-2 font-console-mono text-meta text-ink-secondary lg:px-3.5">
                   {shortUuid(row.agent_id)}
                 </td>
                 <td className="px-2 lg:px-3.5">
-                  <span className="block font-mono text-meta">{row.endpoint}</span>
+                  <span className="block font-console-mono text-meta">{row.endpoint}</span>
                   <span className="mt-0.5 block text-[12px] text-ink-tertiary">
                     {row.method}
                     {row.request_metadata?.status_code
@@ -184,19 +187,19 @@ export default function ChainPage() {
                   </span>
                 </td>
                 <td className="px-2 text-body-sm lg:px-3.5">{row.decision}</td>
-                <td className="px-2 font-mono text-meta tabular-nums lg:px-3.5">
+                <td className="px-2 font-console-mono text-meta tabular-nums lg:px-3.5">
                   {row.cost_estimate_usd === null ? "—" : money(row.cost_estimate_usd)}
                 </td>
-                <td className="px-2 font-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
+                <td className="px-2 font-console-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
                   {row.latency_ms === null ? "—" : `${row.latency_ms} ms`}
                 </td>
-                <td className="px-2 font-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
+                <td className="px-2 font-console-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
                   {instant(row.created_at).replace(" UTC", "")}
                 </td>
-                <td className="px-2 font-mono text-meta tabular-nums lg:px-3.5">
+                <td className="px-2 font-console-mono text-meta tabular-nums lg:px-3.5">
                   {shortDigest(row.entry_hash_org)}
                 </td>
-                <td className="px-2 font-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
+                <td className="px-2 font-console-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
                   {shortDigest(row.entry_hash)}
                 </td>
               </tr>
@@ -208,7 +211,7 @@ export default function ChainPage() {
               const tombstone = tombstoneFor(id);
               return (
                 <tr key={`gap-${id}`} className="border-b border-hairline-soft bg-well">
-                  <td className="px-2 font-mono text-meta tabular-nums lg:px-3.5">{id}</td>
+                  <td className="px-2 font-console-mono text-meta tabular-nums lg:px-3.5">{id}</td>
                   <td colSpan={8} className="px-2 py-2 lg:px-3.5">
                     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="text-body-sm font-medium">Pruned, not missing</span>
@@ -218,7 +221,7 @@ export default function ChainPage() {
                             {tombstone.reason} · rule {tombstone.rule_id} ·{" "}
                             {instant(tombstone.pruned_at)}
                           </span>
-                          <span className="font-mono text-meta text-ink-secondary">
+                          <span className="font-console-mono text-meta text-ink-secondary">
                             entry {shortDigest(tombstone.entry_hash_org)}
                           </span>
                           <span className="text-[12px] text-ink-tertiary">
@@ -243,15 +246,16 @@ export default function ChainPage() {
       <div className="mt-6">
         <CheckpointStrip
           root={checkpoint.merkle_root}
-          treeSize={proofs.proofs[0]?.tree_size ?? 0}
-          outcome={cn("covers", num(proofs.proofs.length), "anchored rows and", num(missingIds.length), "pruned")}
+          treeSize={treeSize}
+          outcome={`covers ${num(proofs.proofs.length)} anchored and ${num(missingIds.length)} pruned`}
         />
       </div>
 
       <p className="mt-3 max-w-[640px] text-label text-ink-secondary">
-        {num(rows.length)} rows present, {num(missingIds.length)} pruned, {num(manifest.counts.pending)}{" "}
-        not yet anchored. Tier K verified every present row against its own preimage; the pruned
-        row is accounted for by its tombstone rather than by silence.
+        {present}, {num(missingIds.length)} pruned, {num(proofs.pending.length)} not yet anchored
+        {proofs.pending.length ? ` (ids ${proofs.pending.join(", ")}, written after this checkpoint was signed)` : ""}.
+        A pruned row is accounted for by its tombstone, which cites a checkpoint whose leaves
+        still include it. Whether each check passed is on the Verification screen.
       </p>
     </ConsoleShell>
   );

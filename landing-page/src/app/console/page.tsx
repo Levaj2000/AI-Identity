@@ -1,14 +1,23 @@
 import type { Metadata } from "next";
 import { ConsoleShell } from "@/components/console/chrome";
 import { ArtifactSheet, CheckpointStrip } from "@/components/console/ui";
-import { checkpoint, envelope, manifest, proofs } from "@/lib/console/bundle";
+import { checkpoint, envelope, manifest, proofs, verification } from "@/lib/console/bundle";
 import { instant, num, shortDigest } from "@/lib/console/format";
 
 /** The one signature in the manifest, shortened to what identifies it. */
 const signature = envelope.signatures[0];
-const signatureLabel = `${signature.keyid} · ${Math.floor(
-  (signature.sig.length * 3) / 4,
-)} byte DER ECDSA P-256`;
+const signatureLabel = `${signature.keyid} · ${
+  Buffer.from(signature.sig, "base64").length
+} byte DER ECDSA P-256`;
+
+/** Which tiers the verifier passed, in its own words; never a fixed string. */
+const verifiedTiers = (["P", "K", "W"] as const).filter(
+  (tier) => verification.tiers[tier].outcome === "VERIFIED",
+);
+const stripOutcome =
+  verifiedTiers.length === 0
+    ? `result: ${verification.result}`
+    : `verified at ${verifiedTiers.length === 1 ? "tier" : "tiers"} ${verifiedTiers.join(" and ")}`;
 
 export const metadata: Metadata = {
   title: "Case File",
@@ -45,15 +54,15 @@ export default function CaseFilePage() {
   return (
     <ConsoleShell current="Case File">
       <div className="flex flex-col gap-1 lg:flex-row lg:items-baseline lg:gap-3">
-        <h1 className="font-display text-[30px] leading-none text-ink lg:text-heading">Case File</h1>
-        <span className="font-mono text-label text-ink-secondary">{manifest.bundle_id}</span>
+        <h1 className="font-console-display text-[30px] leading-none text-ink lg:text-heading">Case File</h1>
+        <span className="font-console-mono text-label text-ink-secondary">{manifest.bundle_id}</span>
         <span className="text-label text-ink-secondary">
           <span className="tabular-nums">{num(manifest.counts.events)}</span> events
         </span>
       </div>
 
       <p className="mt-2 max-w-[620px] text-body-sm text-ink-secondary">
-        One signed bundle: a forensic record, the files that travel with it, and the public
+        One signed bundle: a forensic record, the files that travel with it, and the signed
         checkpoint its rows are anchored to. The inventory below is the manifest&apos;s own list —
         every file in the archive appears once, and a file that is not on it is a rejection.
       </p>
@@ -63,7 +72,7 @@ export default function CaseFilePage() {
         {counts.map((count) => (
           <div key={count.label}>
             <dt className="text-[11px] caps text-ink-tertiary">{count.label}</dt>
-            <dd className="mt-1 font-mono text-subfigure tabular-nums leading-none">
+            <dd className="mt-1 font-console-mono text-subfigure tabular-nums leading-none">
               {num(count.value)}
             </dd>
           </div>
@@ -72,10 +81,15 @@ export default function CaseFilePage() {
 
       <p className="mt-3 max-w-[620px] text-label text-ink-secondary">
         {manifest.range
-          ? `Audit ids ${num(manifest.range.first_audit_id)}–${num(manifest.range.last_audit_id)}. `
+          ? `Audit ids ${num(manifest.range.first_audit_id)} to ${num(manifest.range.last_audit_id)}. `
           : null}
-        One row in that range was pruned, so the record holds {num(manifest.counts.events)} events
-        and the gap is bridged by a tombstone rather than left silent.
+        {manifest.counts.tombstoned > 0
+          ? `${num(manifest.counts.tombstoned)} of those ${
+              manifest.counts.tombstoned === 1 ? "ids was" : "ids were"
+            } pruned by retention and ${
+              manifest.counts.tombstoned === 1 ? "is" : "are"
+            } bridged by a tombstone, so the record holds ${num(manifest.counts.events)} events and no gap is silent.`
+          : `Nothing in that range was pruned: the record holds all ${num(manifest.counts.events)} events.`}
       </p>
 
       <section aria-label="Manifest" className="mt-8 max-w-[880px]">
@@ -99,7 +113,7 @@ export default function CaseFilePage() {
                 <dt className="text-label caps text-ink-tertiary lg:w-[164px] lg:shrink-0">
                   {row.label}
                 </dt>
-                <dd className="min-w-0 font-mono text-meta [overflow-wrap:anywhere]">{row.value}</dd>
+                <dd className="min-w-0 font-console-mono text-meta [overflow-wrap:anywhere]">{row.value}</dd>
               </div>
             ))}
           </dl>
@@ -107,7 +121,7 @@ export default function CaseFilePage() {
             <span className="text-label text-ink-secondary">
               Exactly one signature, over the payload type above
             </span>
-            <span className="ml-auto font-mono text-label text-ink-tertiary">{signatureLabel}</span>
+            <span className="ml-auto font-console-mono text-label text-ink-tertiary">{signatureLabel}</span>
           </div>
         </ArtifactSheet>
       </section>
@@ -142,13 +156,13 @@ export default function CaseFilePage() {
               {files.map((file) => (
                 <tr key={file.path} className="h-12 border-b border-hairline-soft">
                   <td className="px-2 lg:px-3.5">
-                    <span className="font-mono text-meta">{file.role}</span>
+                    <span className="font-console-mono text-meta">{file.role}</span>
                     <span className="mt-0.5 block text-[12px] text-ink-tertiary">
                       {ROLE_LABEL[file.role] ?? "—"}
                     </span>
                   </td>
-                  <td className="px-2 font-mono text-meta lg:px-3.5">{file.path}</td>
-                  <td className="px-2 font-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
+                  <td className="px-2 font-console-mono text-meta lg:px-3.5">{file.path}</td>
+                  <td className="px-2 font-console-mono text-meta tabular-nums text-ink-secondary lg:px-3.5">
                     {shortDigest(file.sha256)}
                   </td>
                 </tr>
@@ -162,15 +176,17 @@ export default function CaseFilePage() {
         <CheckpointStrip
           root={checkpoint.merkle_root}
           treeSize={proofs.proofs[0]?.tree_size ?? 0}
-          outcome="verified at tiers P and K"
+          outcome={stripOutcome}
         />
       </div>
 
       <p className="mt-3 max-w-[620px] text-label text-ink-secondary">
-        The root above is the signed Merkle root every anchored row proves against. Tier W — the
-        checkpoint compared with the published mirror — needs the network, and this bundle was
-        verified offline, so the console does not report it. The Verification screen states that
-        gap rather than rounding it up.
+        The root above is the signed Merkle root every anchored row proves against.{" "}
+        {verification.tiers.W.outcome === "VERIFIED"
+          ? "Tier W found it, byte-identical, in the public record."
+          : `Tier W, which looks for it in the public feed or mirror, is ${verification.tiers.W.outcome.toLowerCase()}${
+              verification.tiers.W.reason ? `: ${verification.tiers.W.reason}` : ""
+            }. This screen makes no claim that the checkpoint was public.`}
       </p>
     </ConsoleShell>
   );

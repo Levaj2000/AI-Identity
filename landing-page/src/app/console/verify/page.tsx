@@ -11,20 +11,27 @@ export const metadata: Metadata = {
 
 type Tier = "P" | "K" | "W";
 
-const TIERS: Array<{ id: Tier; what: string; needs: string }> = [
+/*
+ * What each tier checks and what it needs, in the words of
+ * docs/forensics/export-bundle-format.md (section 2, "Three tiers", and section 7).
+ */
+const TIERS: Array<{ id: Tier; name: string; what: string; needs: string }> = [
   {
     id: "P",
-    what: "Manifest signature, the file inventory against it, and the chain's shape.",
-    needs: "the bundle only",
+    name: "Public",
+    what: "Manifest signature and inventory, checkpoint signatures, inclusion proofs bound to the exported rows, org-chain structure as issued, and tombstone accounting for every gap.",
+    needs: "the bundle and the JWKS",
   },
   {
     id: "K",
-    what: "Every row's entry hash recomputed from its own preimage, then linked to the row before it.",
-    needs: "the record only",
+    name: "Key-holder",
+    what: "Every row's org-chain HMAC recomputed under the org verify key, and the report signature checked. The verify key can also forge, so this tier is for the key holder, not the public.",
+    needs: "the org verify key",
   },
   {
     id: "W",
-    what: "The signed checkpoint compared with the copy published on the mirror.",
+    name: "Witness",
+    what: "Every checkpoint the bundle relies on is found, byte-identical, in the public feed, or in the mirror when the feed cannot answer.",
     needs: "the network",
   },
 ];
@@ -60,11 +67,27 @@ const detailFor = (tier: Tier) => {
  */
 export default function VerificationPage() {
   const solved = verification.result === "verified";
+  const ids: Tier[] = ["P", "K", "W"];
+  const passed = ids.filter((id) => verification.tiers[id].outcome === "VERIFIED");
+  const notRun = ids.filter((id) => verification.tiers[id].outcome === "UNAVAILABLE");
+  const rejected = ids.filter((id) => verification.tiers[id].outcome === "REJECTED");
+  const tierList = (list: Tier[]) => list.map((id) => `Tier ${id}`).join(" and ");
+  const summary = [
+    passed.length ? `${tierList(passed)} verified.` : null,
+    notRun.length
+      ? `${tierList(notRun)} unavailable: an input the tier needs was not supplied, which is not a failure and is never shown as verified.`
+      : null,
+    rejected.length
+      ? `${tierList(rejected)} rejected. The tier names the check that failed.`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <ConsoleShell current="Verification">
       <div className="flex flex-col gap-1 lg:flex-row lg:items-baseline lg:gap-3">
-        <h1 className="font-display text-[30px] leading-none text-ink lg:text-heading">
+        <h1 className="font-console-display text-[30px] leading-none text-ink lg:text-heading">
           Verification
         </h1>
         <span className="flex items-center gap-2">
@@ -75,8 +98,9 @@ export default function VerificationPage() {
       </div>
 
       <p className="mt-2 max-w-[620px] text-body-sm text-ink-secondary">
-        Three tiers, each proven with less trust than the one before it. This screen shows the
-        verifier&apos;s output for {manifest.bundle_id}, including the tier it could not run.
+        Three tiers with different trust inputs, reported separately and never blended into one
+        &quot;valid&quot;. This screen shows the verifier&apos;s output for {manifest.bundle_id}, including
+        any tier it could not run.
       </p>
 
       <section aria-label="Verifier run" className="mt-6 max-w-[880px]">
@@ -96,7 +120,7 @@ export default function VerificationPage() {
                 <dt className="text-label caps text-ink-tertiary lg:w-[164px] lg:shrink-0">
                   {row.label}
                 </dt>
-                <dd className="min-w-0 font-mono text-meta [overflow-wrap:anywhere]">{row.value}</dd>
+                <dd className="min-w-0 font-console-mono text-meta [overflow-wrap:anywhere]">{row.value}</dd>
               </div>
             ))}
           </dl>
@@ -114,7 +138,10 @@ export default function VerificationPage() {
                 key={tier.id}
                 className="flex flex-col gap-2 border-b border-hairline-soft py-3.5 lg:flex-row lg:items-baseline lg:gap-5"
               >
-                <span className="font-mono text-body-sm lg:w-[52px] lg:shrink-0">Tier {tier.id}</span>
+                <span className="lg:w-[92px] lg:shrink-0">
+                  <span className="block font-console-mono text-body-sm">Tier {tier.id}</span>
+                  <span className="block text-label text-ink-tertiary">{tier.name}</span>
+                </span>
 
                 <span className="lg:w-[92px] lg:shrink-0">
                   {verified ? (
@@ -126,14 +153,14 @@ export default function VerificationPage() {
 
                 <span className="min-w-0 flex-1">
                   <span className="block text-body-sm">{tier.what}</span>
-                  <span className="mt-0.5 block font-mono text-meta text-ink-secondary">
+                  <span className="mt-0.5 block font-console-mono text-meta text-ink-secondary">
                     {detailFor(tier.id).join(" · ")}
                   </span>
                 </span>
 
                 <span
                   className={cn(
-                    "shrink-0 text-label lg:w-[132px] lg:text-right",
+                    "shrink-0 text-label lg:w-[164px] lg:text-right",
                     verified ? "text-ink-secondary" : "text-ink-tertiary",
                   )}
                 >
@@ -145,11 +172,7 @@ export default function VerificationPage() {
         </ul>
       </section>
 
-      <p className="mt-6 max-w-[620px] text-label text-ink-secondary">
-        {solved
-          ? "Tiers P and K verified offline. Tier W is unavailable here because it compares the checkpoint with a published mirror, which needs the network — the one claim this bundle cannot make on its own."
-          : "This bundle did not verify. The tier that rejected it names the reason; nothing on this screen is a summary of the others."}
-      </p>
+      <p className="mt-6 max-w-[620px] text-label text-ink-secondary">{summary}</p>
     </ConsoleShell>
   );
 }

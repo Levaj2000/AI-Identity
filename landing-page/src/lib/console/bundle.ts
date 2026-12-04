@@ -120,7 +120,8 @@ export interface RetentionDocument {
   checkpoints: unknown[];
 }
 
-export type TierOutcome = "VERIFIED" | "UNAVAILABLE" | "REJECTED";
+/** Section 7 of the bundle format. `PRE-V1` is Tier P only: a bundle with no manifest. */
+export type TierOutcome = "VERIFIED" | "UNAVAILABLE" | "REJECTED" | "PRE-V1";
 
 export interface VerifyTierP {
   outcome: TierOutcome;
