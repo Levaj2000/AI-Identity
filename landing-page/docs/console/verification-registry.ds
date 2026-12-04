@@ -1,0 +1,204 @@
+---
+name: AI Identity — Verification Registry
+modes: [light]
+color:
+  palette:
+    canvas: "#FFFFFF"
+    ink: "#222222"
+    ink-deep: "#101010"
+    ink-body: "#3D444C"
+    ink-secondary: "#565F69"
+    ink-tertiary: "#68717B"
+    hairline: "#D6DBE0"
+    hairline-soft: "#E8ECEF"
+    connector: "#C9D0D7"
+    plan-line: "#DFE5EA"
+    well: "#E9EDF0"
+    plan-well: "#F4F6F8"
+    ghost-line: "#B8C0C8"
+    steel: "#95A3B3"
+    aqua: "#84DCC6"
+    aqua-ink: "#15211E"
+    aqua-deep: "#28453E"
+    grape: "#4B4E6D"
+  semantic:
+    background.canvas: "{color.palette.canvas}"
+    surface.default: "{color.palette.plan-well}"
+    surface.raised: "{color.palette.canvas}"
+    text.primary: "{color.palette.ink}"
+    text.body: "{color.palette.ink-body}"
+    text.secondary: "{color.palette.ink-secondary}"
+    text.tertiary: "{color.palette.ink-tertiary}"
+    text.link: "{color.palette.grape}"
+    border.default: "{color.palette.hairline}"
+    border.focus: "{color.palette.grape}"
+    primary.bg: "{color.palette.ink}"
+    primary.fg: "{color.palette.canvas}"
+typography:
+  family: { primary: "Barlow", alt1: "Big Shoulders Display", alt2: "Source Code Pro" }
+  textStyle:
+    display: { fontFamily: "Big Shoulders Display", fontSize: "72px", fontWeight: 500, lineHeight: 0.92, letterSpacing: "0.005em" }
+    heading: { fontFamily: "Big Shoulders Display", fontSize: "40px", fontWeight: 500, lineHeight: 0.96, letterSpacing: "0.005em" }
+    figure: { fontFamily: "Big Shoulders Display", fontSize: "42px", fontWeight: 600, lineHeight: 1.0, letterSpacing: "0" }
+    body: { fontFamily: "Barlow", fontSize: "15px", fontWeight: 400, lineHeight: 1.5, letterSpacing: "0" }
+    body-small: { fontFamily: "Barlow", fontSize: "14px", fontWeight: 400, lineHeight: 1.55, letterSpacing: "0" }
+    meta: { fontFamily: "Barlow", fontSize: "13.5px", fontWeight: 400, lineHeight: 1.45, letterSpacing: "0" }
+    label: { fontFamily: "Barlow", fontSize: "13px", fontWeight: 400, lineHeight: 1.4, letterSpacing: "0.06em" }
+    button: { fontFamily: "Barlow", fontSize: "14px", fontWeight: 500, lineHeight: 1.2, letterSpacing: "0.005em" }
+    mono: { fontFamily: "Source Code Pro", fontSize: "13.5px", fontWeight: 400, lineHeight: 1.6, letterSpacing: "0" }
+spacing: { "3xs": "2px", "2xs": "4px", xs: "8px", sm: "12px", md: "16px", lg: "24px", xl: "36px", "2xl": "48px", "3xl": "72px" }
+radius: { none: "0px", sm: "2px", md: "3px" }
+shadow:
+  sm: { light: "none", dark: "none" }
+  md: { light: "none", dark: "none" }
+elevation:
+  - { level: 0, name: "ground", treatment: "white page, no border, no shadow; sections separated by a 1px hairline top rule" }
+  - { level: 1, name: "ruled", border: "{color.palette.hairline}", treatment: "1px hairline framing for tables and field groups" }
+  - { level: 2, name: "sheet", border: "{color.palette.steel}", treatment: "1px steel border with 11px ink corner brackets at all four corners — artifacts and documents only" }
+  - { level: 3, name: "band", treatment: "solid aqua fill, no border — verification state only" }
+border:
+  width: { hairline: "1px", medium: "2px" }
+  style: { solid: "solid" }
+opacity: { disabled: 0.4, muted: 0.64, full: 1 }
+components:
+  site-header: { source: "both pages, site-head", backgroundColor: "{color.palette.canvas}", textColor: "{color.palette.ink}", height: "72px" }
+  primary-button: { source: "hero and header CTA", backgroundColor: "{color.palette.ink}", textColor: "{color.palette.canvas}", rounded: "{radius.sm}", height: "40px", padding: "0 16px" }
+  ghost-button: { source: "hero secondary action", backgroundColor: "{color.palette.canvas}", textColor: "{color.palette.ink}", rounded: "{radius.sm}", height: "40px" }
+  register-sheet: { source: "hero register, manifest sheet", backgroundColor: "{color.palette.canvas}", rounded: "{radius.none}" }
+  register-row: { source: "hero register rows, proof file list", height: "44px" }
+  verified-chip: { source: "register Result column, check scope pane", backgroundColor: "{color.palette.aqua}", textColor: "{color.palette.aqua-ink}", rounded: "{radius.sm}", height: "22px" }
+  sample-chip: { source: "register header, evidence page title row", textColor: "{color.palette.grape}", rounded: "{radius.sm}", height: "22px" }
+  checkpoint-strip: { source: "hero register footer, evidence page inspector footer", backgroundColor: "{color.palette.aqua}", textColor: "{color.palette.aqua-ink}", height: "48px" }
+  comparison-row: { source: "gap table, tier table, retention table", height: "auto", padding: "18px 0" }
+  plan-column: { source: "pricing section", backgroundColor: "{color.palette.plan-well}", rounded: "{radius.md}", padding: "22px 18px 18px" }
+---
+
+# AI Identity — Verification Registry
+
+> A white, instrument-like system for a product whose whole claim is that evidence can be checked. The page is organised around a readable register of artifacts and their results rather than around a product screenshot. Type is condensed and upright, rules are hairlines, and one aqua tone means "verified" and nothing else.
+
+## Instructions
+- Build every screen around an artifact: a file, a receipt, a record, a checkpoint. Show its name in mono, its check in plain words, and its result as a chip.
+- Use `{colors.aqua}` only for verification state — result chips, the checkpoint strip, the word VERIFIED inside command output. Never for a link, an icon, a border or decoration.
+- Separate sections with a 1px `{colors.hairline}` top rule and 72px of vertical space. Do not put every block in a card.
+- Reach for `register-sheet` (steel border plus ink corner brackets) when showing a document artifact. Nothing else on the page gets brackets.
+- Set headings in `display`/`heading` (Big Shoulders Display) and everything operational in `body`/`body-small`/`meta` (Barlow). Prices, counts and timestamps use tabular figures.
+- Use `mono` for filenames, keys, commands and output only — never for prose.
+- Keep one primary button per viewport; every other action is a ghost button or an underlined text link.
+- When a value is a sample, tag it with `sample-chip` and say what part of it is sample. Never imply liveness.
+
+## Brand & Accent
+- The primary action is Carbon `{colors.ink}` on white with a `{colors.canvas}` label — a plate, not a brand-coloured button.
+- Accent text (section sub-headings, object labels, email links) is Dusty Grape `{colors.grape}`; it is the only non-neutral text colour besides aqua's ink.
+- The single most recognisable accent moment is `{colors.aqua}` in `checkpoint-strip`, which reads as a printed band across the bottom of a register.
+- Hover on links is an inset 1px underline in `{colors.ink}`; there is no colour change on hover anywhere.
+
+## Surface
+- Canvas is pure white `{colors.canvas}`; there is no off-white page tint.
+- Comparison grounds use `{colors.plan-well}` (pricing columns) or `{colors.well}` (field wells). Both are flat fills with a 1px `{colors.hairline}` edge, never shadows.
+- `{colors.steel}` marks the outer frame of document artifacts — a slightly cooler line than the ordinary hairline.
+- Depth comes from rules, brackets and fills. Nothing in this system casts a shadow.
+
+## Text
+- `{colors.ink}` for headings, primary values and anything a reader must act on.
+- `{colors.ink-body}` for the body step: lead paragraphs, navigation, table values, the manifest block. There are only three text steps below ink — body, secondary, tertiary. Never invent another grey: the build once carried nine near-identical ones (#2E353C, #3B434C, #3D444C, #3E4650, #454E58, #4A535C, #4E5761, #606A74) picked by eye.
+- `{colors.ink-secondary}` for supporting copy: plan terms, the footer tagline, and any label sitting on a `{colors.well}` fill.
+- `{colors.ink-tertiary}` for column headers, attribute labels and counts — always uppercase with `label` tracking where it is a column header.
+- Mono values sit in `{colors.grape}` when they are object identifiers (key ids, mandate ids) and in `{colors.ink}` when they are file paths.
+- `{colors.ink-tertiary}` is the lightest text allowed and clears AA at 4.96:1 on white. On the `{colors.well}` fill it falls to 4.2:1, so any label sitting on a well uses `{colors.ink-secondary}` instead. Never lighten it back toward #7E8892, which was 3.61:1 and unreadable at 11px.
+
+## Status & Semantic
+- Verified: aqua fill `{colors.aqua}` with `{colors.aqua-ink}` text, preceded by a check glyph.
+- Not run / offline: outlined chip, `{colors.ink-tertiary}` text, no fill — distinct from both verified and disabled.
+- Included (retention records): outlined chip in `{colors.steel}` text on white.
+- Denied is not a red state in this system. A denial is a complete, verifiable outcome: it appears as a word in the Decision cell and the drawn amount reads `$0.00`.
+- No warning amber, no error red, no success green. Verification language carries the whole status vocabulary.
+
+## Fonts
+| Family | Where used | Weights · hosting |
+| --- | --- | --- |
+| Big Shoulders Display | Display headings, section headings, plan prices | 400–700 · Google Fonts |
+| Barlow | All UI, body, tables, labels, buttons | 400–600 · Google Fonts |
+| Source Code Pro | Filenames, key ids, commands, verifier output | 400–500 · Google Fonts |
+
+- The condensed display face is what makes a heading read as a plate number rather than a website headline; keep it upright, never italic, never letter-spaced.
+- Operational text never goes below 13px.
+
+## Layout
+- Desktop grid at 1440 with 48px page padding and a 1248px content measure.
+- Section rhythm: 72px vertical padding, 36px between a section heading and its content, 24px between peer blocks, 12px inside a field group.
+- Registers and comparisons span the full measure; explanatory prose is capped at 540–600px so it never sets a line longer than comfortable.
+- Asymmetry is deliberate: a short heading at left and a two-line note pinned right, with the artifact below at full width.
+
+## Responsiveness
+- Two layouts exist: 1440 desktop and a 390 mobile arrangement. Nothing between them is designed; do not invent a tablet breakpoint.
+- Mobile page padding is 16px and section rhythm 56px. The homepage claim drops to 40px and section headings to 30px; body stays 15px.
+- The mobile header is 64px with the identity and a bordered menu button. The register, the gap comparison, the mechanism rail, the plan row and the footer groups each have a defined mobile form — never a squeezed desktop table.
+- Mobile register: four hairline-divided entries at 52px, filename plus result chip on line one, the named check on line two, and the key requirement in a per-entry disclosure. The checkpoint strip becomes three stacked lines (id, recorded, mirror) at roughly 84px.
+- Mobile gap comparison: one group per attribute, both alternatives stacked under it and labelled, never a two-column table.
+- Mobile mechanism: the horizontal rail turns vertical, a 1px connector running node to node with the square markers centred on it.
+- Mobile pricing: a horizontally scrollable strip of 156px plan columns with the next column visibly clipped and a scroll thumb. Never five stacked cards.
+- Mobile console: three visible roster columns (agent, denials in 24h, last decision), the left rail replaced by a floating bottom bar of four destinations (Agents, Decisions, Case Files, More) in white with a hairline border and no shadow. The selected decision, export panel and recent denials are one tap deeper, and export is contextual rather than persistent. **More carries what the rail holds and the bar cannot**: the workspace, the plan, Mandates, Retention, Settings and the two documentation pages, and it marks itself current when one of those is open.
+- Mobile mandates: the register is one 52px row per mandate — id and agent on the left, share and state on the right — never a squeezed six-column table. The mandate sheet follows, label above value.
+- Mobile decisions: three columns — agent, event, outcome. The five-column desktop ledger (agent, time, event, outcome, chain hash) does not survive at 390px.
+- Mobile console drill-down: the back row (`Agents` with a chevron) comes first, then the agent name, a 2x3 facts grid, the receipt as stacked label-above-value groups, the denials row, and the export panel last. The tab bar stays and marks the section the drill-down belongs to. At desktop width the export panel sits beside the receipt instead of below it.
+- Mobile evidence page: the three-pane inspector does not survive. The file list becomes a 44px selector row, the preview sits directly beneath it, and the check scope falls below the preview as its own block. The command and its output share one panel so the tiers sit against the command that produced them.
+- Mobile comparison ledger: keep the ledger, pin the attribute column with `position: sticky`, and let the plan columns scroll behind it. Two plans read fully and the next is clipped; the clip is the affadance and no scrollbar is faked.
+- Mobile support use case: the four-column event table becomes one stacked block per event — time and event on the first line, result and chain hash on the second — with the authority row keeping its ink leading rule.
+- All five screens and the console drill-down now have a 390 arrangement.
+
+## Shape & Geometry
+- Controls and chips take `{radius.sm}` (2px); plan columns take `{radius.md}` (3px). Documents and sheets are square — no radius at all.
+- Corner brackets are 11px squares, 1.5px ink stroke, drawn on two edges each so they frame rather than box.
+- Rules are 1px at every strength; the only 2px line is the ink top edge of a comparison header or a selected plan.
+- `{colors.connector}` is for the mandate-to-receipt rail: a diagram line, not a divider. `{colors.plan-line}` is the rule inside a plan column, which sits on the plan well rather than on white.
+
+## Assets
+- No photography, illustration or generated imagery. Every "image" is real HTML: a sheet of JSON, a receipt, a file list, a checkpoint band. Replicate artifacts in markup, never as a picture of markup.
+
+## Iconography
+- Lucide, via the webfont build, used sparingly: file, folder, download, copy, check, chevron, arrow-right.
+- Sizes 11–15px, stroked, coloured `{colors.steel}` inside registers and `{colors.ink}` beside a label. Icons never carry meaning alone — every one sits next to its word.
+
+## Animation & Motion
+- Static by design. The only motion is the underline on link hover and the native open/close of a `details` disclosure.
+- Nothing counts up, nothing fades in, nothing animates on scroll. A registry does not move.
+
+## Components
+- `register-sheet` — only for a document being inspected (a Case File, a manifest, a receipt). A list of files is not a sheet.
+- `verified-chip` — its presence is a claim that a named check ran against named key material. Never show it beside something that was not checked.
+- `checkpoint-strip` — exactly one per screen that is a register; it is the screen's focal accent. Mandates, Retention and Case Files close with it. A reference sheet (Settings) and a document sheet (an agent's receipt) do not carry one, because the sheet is already the artifact.
+- `mandate-sheet` — the mandate as a document: steel border and ink brackets, holder linking to that agent's decision, and the draws the session recorded. Same sheet geometry as a receipt.
+- `receipt-selection` — one agent's receipt, chosen by `?decision=`. Above the sheet, one line: `Receipt 2 of 3` with the event name in mono. The ordinal counts receipts for this agent; the receipt id carries the event's position in the session, and the two are never the same number twice.
+- `skip-link` — `Skip to content`, the first focusable element on every console screen. `sr-only` until focused, then an ink-bordered plate at the top-left; it targets `main`, which is focusable so the fragment moves focus rather than only the scroll.
+- `console-chrome` — the workspace name is a **label**, set in `text-body-sm` with no chevron, no border and no hover state; the `SAMPLE` chip beside it carries the state. A one-workspace sample has nothing to switch to, and a chevron promises a menu. The top bar holds no button without an action.
+- `console-search` — one box in the top bar, scoped to the register on the page: the placeholder names it (`Search agents`), never a list of registers it does not search. Ghost border, magnifier in `ink-tertiary`, and a clear control that appears only when there is text. A surface that holds no list carries no box — an input that takes text and does nothing is the same failure as a button that does nothing.
+- `mandate-select` — the roster's Mandate disclosure. Reads `Mandate` with the selected id in mono, tertiary. Options are one line each: id (mono), holder, state word, share right-aligned in mono tabular; the active option carries a 2px inset ink bar, never a fill or an aqua mark. It is a **selection**, not a filter: the register keeps every row, and the receipt and export panel beside it follow the choice. Below `xl`, where that panel is not on screen, the same slot is a plain link to the mandates register.
+- `register-empty` — one sentence naming what happened (`No agents match "docs".`) and one underlined action per constraint that emptied the register (`Clear search`, `Show all agents`). The actions name their constraint, so the empty state explains which control above is responsible instead of saying "reset".
+- `decision-register` — a register lists records, not summaries: one row per event that stated an outcome, so a session allowed in and denied at the ceiling is two rows. Columns are agent, time, event, outcome, chain hash. The outcome is a **word** (Allowed / Denied / Held), never a chip and never aqua — it is an outcome, not a verification result. Filtering by outcome is a text-button set, not a segmented control.
+- `plan-column` — five plans always sit in one horizontal row with aligned rows, never as five floating cards.
+- `sample-chip` — required on any value taken from a fixture.
+
+## Don't
+- Do not introduce a dark surface, a shadow, a gradient or a glass panel anywhere — the system's credibility comes from being flat and legible.
+- Do not use aqua as decoration, as an icon tint, or as a link colour.
+- Do not invent a live, streaming or real-time state. Sample data is always tagged and dated.
+- Do not replace a register row with a sentence describing the row.
+
+## Signature
+- A flush aqua `checkpoint-strip` closing a white register, with the checkpoint id in mono at left and its mirror match at right.
+- Four corner brackets in ink on an otherwise hairline-bordered artifact sheet.
+- A three-column gap comparison (attribute / what a log gives / what the artifact gives) with no cards, no colour coding on the losing column.
+- The condensed display face at 72px sitting directly above an operational table with no illustration between them.
+
+## Notes
+- Colour vocabulary is fixed by this system; every value here is already used in the built homepage and evidence page.
+- Verifier output is genuine reference text: `Tier P: VERIFIED signature, manifest, checkpoints` / `Tier K: VERIFIED 7/7 events rehashed` / `Tier W: not run (offline)`.
+- Tier P verifies the DSSE signature against the key set inside the bundle; Tier K rehashes every event from the record itself; Tier W needs network access. Pinning the bundled key against a published set is the witness step, not the signature step — say so rather than implying the sample is attested.
+- Pricing values that the product does not publish per plan (for example which plans include approval holds) must be left as a dash rather than guessed.
+- The system has no dark mode. The 390 arrangement exists for every screen plus the console drill-down; nothing between 390 and 1440 is designed.
+
+## Console parameters
+- Two kinds, two behaviours. A **resource** parameter decides what the page *is* — `/console/decision/<agent>` drives the receipt, the denial and the export — and an unknown value must be a 404, never a fallback to some other agent's record.
+- A **selection** parameter chooses a view inside a page that is already correct — `?filter=has-denial`, `?mandate=mnd_9a2e`. An unknown value falls back to the default view; the page is not lying about what it is.
+- Selections live in the URL, read as an external store (no second copy in state), so a filtered or selected view is still a link. Filtering is evaluated against the sealed instant, never the wall clock: a register whose answer changes overnight cannot be quoted.

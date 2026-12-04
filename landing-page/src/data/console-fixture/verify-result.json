@@ -1,0 +1,36 @@
+{
+  "exit": 0,
+  "result": {
+    "tool": "ai-identity-verify",
+    "version": "1.6.0",
+    "command": "bundle",
+    "timestamp": "2026-12-04T21:36:54Z",
+    "result": "verified",
+    "format": "ai-identity-case-file/v1",
+    "scope": {
+      "type": "org",
+      "org_id": "f1e2d3c4-b5a6-4798-8877-66554433abcd"
+    },
+    "tiers": {
+      "P": {
+        "outcome": "VERIFIED",
+        "events": 11,
+        "anchored": 9,
+        "pending": 2,
+        "tombstoned": 1,
+        "structure_checked": true,
+        "completeness_claimed": true
+      },
+      "K": {
+        "outcome": "VERIFIED",
+        "entries_verified": 11,
+        "entries_not_covered": 0
+      },
+      "W": {
+        "outcome": "UNAVAILABLE",
+        "reason": "not run: offline (pass --online to check)"
+      }
+    }
+  },
+  "stderr": ""
+}
