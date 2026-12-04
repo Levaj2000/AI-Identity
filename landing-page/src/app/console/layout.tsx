@@ -6,7 +6,7 @@ import { Big_Shoulders, Barlow, Source_Code_Pro } from "next/font/google";
  *
  * The three families are declared here rather than in the root layout so the marketing pages —
  * which set Inter — do not download them. The variables land on this wrapper, which also sets
- * `font-sans`, so the CSS variable and the element that reads it are the same element.
+ * `font-console`, so the CSS variable and the element that reads it are the same element.
  */
 const display = Big_Shoulders({
   variable: "--font-big-shoulders",
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className={`${display.variable} ${sans.variable} ${mono.variable} min-h-screen font-sans text-body antialiased`}
+      className={`${display.variable} ${sans.variable} ${mono.variable} min-h-screen font-console text-body antialiased`}
     >
       {children}
     </div>

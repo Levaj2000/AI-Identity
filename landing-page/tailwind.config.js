@@ -34,10 +34,16 @@ module.exports = {
         "aqua-deep": "var(--color-aqua-deep)",
         grape: "var(--color-grape)",
       },
+      /*
+        Console families are namespaced on purpose. Overriding `sans` or `mono` would
+        rewrite Tailwind's preflight `html { font-family }` and every `font-mono` on the
+        marketing site to a variable that only exists inside /console, and an undefined
+        var() voids the whole declaration, fallbacks included.
+      */
       fontFamily: {
-        display: ['var(--font-big-shoulders)', '"Arial Narrow"', "Impact", "sans-serif"],
-        sans: ['var(--font-barlow)', "Helvetica", "Arial", "sans-serif"],
-        mono: ['var(--font-source-code)', "ui-monospace", "SFMono-Regular", "monospace"],
+        "console-display": ["var(--font-big-shoulders)", '"Arial Narrow"', "Impact", "sans-serif"],
+        console: ["var(--font-barlow)", "Helvetica", "Arial", "sans-serif"],
+        "console-mono": ["var(--font-source-code)", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       fontSize: {
         display: ["4.5rem", { lineHeight: "0.92", letterSpacing: "0.005em" }],

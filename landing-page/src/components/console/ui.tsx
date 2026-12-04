@@ -81,8 +81,8 @@ export function CheckpointStrip({
         Merkle checkpoint
       </span>
       {/* 64 hex characters do not fit a 390px phone: the root breaks rather than the page. */}
-      <span className="min-w-0 font-mono text-meta [overflow-wrap:anywhere] break-all">{root}</span>
-      <span className="font-mono text-meta tabular-nums sm:ml-auto sm:shrink-0">
+      <span className="min-w-0 font-console-mono text-meta [overflow-wrap:anywhere] break-all">{root}</span>
+      <span className="font-console-mono text-meta tabular-nums sm:ml-auto sm:shrink-0">
         tree size {treeSize} · {outcome}
       </span>
     </div>

@@ -6,9 +6,8 @@ import { manifest } from "@/lib/console/bundle";
 /**
  * The console frame: skip link, top bar, rail, main, tab bar.
  *
- * Two destinations exist in this build — the Case File and its Verification — so the rail and
- * the phone bar carry two, not six. A rail item that leads nowhere is a muted label, and the
- * whole point of the console is that its labels are facts.
+ * The rail and the phone bar carry only the surfaces this build has. A rail item that leads
+ * nowhere is a muted label, and the whole point of the console is that its labels are facts.
  */
 const nav = [
   { label: "Case File", href: "/console", icon: FolderOpen },
@@ -46,7 +45,7 @@ export function ConsoleShell({
 
         {/* At 390px the bundle id is the first thing to go: the page states it under the heading. */}
         <span className="min-w-0 truncate text-body-sm text-ink">Case File</span>
-        <span className="hidden font-mono text-label text-ink-tertiary sm:inline">
+        <span className="hidden font-console-mono text-label text-ink-tertiary sm:inline">
           {manifest.bundle_id}
         </span>
         <span className="inline-flex h-[22px] shrink-0 items-center rounded-control border border-ghost-line px-2 text-label caps text-ink-secondary">
@@ -91,7 +90,7 @@ export function ConsoleShell({
 
           <div className="mt-auto border-t border-hairline bg-well px-4 py-4">
             <p className="text-label caps text-ink-secondary">Format</p>
-            <p className="mt-1 font-mono text-meta font-medium">{manifest.format}</p>
+            <p className="mt-1 font-console-mono text-meta font-medium">{manifest.format}</p>
             <p className="mt-0.5 text-label text-ink-secondary">
               verifier {manifest.verifier_version}
             </p>
