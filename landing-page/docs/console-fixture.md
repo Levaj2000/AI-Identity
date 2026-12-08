@@ -30,11 +30,11 @@
 | File | What it is |
 | --- | --- |
 | `manifest.json` | The DSSE envelope: `payloadType`, base64 payload, one ECDSA P-256 signature |
-| `case-file-f1e2d3c4-2026-09-29.json` | The forensic report: 11 rows, each on both the platform chain and the org chain |
+| `case-file-7bf6316f-2026-12-04.json` | The forensic report: 11 rows, each on both the platform chain and the org chain |
 | `evidence-anchor/checkpoints.json` | The signed Merkle checkpoint the anchored rows prove against |
 | `evidence-anchor/inclusion-proofs.json` | A proof per anchored row, plus the pending ids |
 | `retention/tombstones.json` | The tombstone for the pruned row, with its receipt and cited checkpoint |
-| `jwks.json` | The public key of the builder's throwaway signer (kid `local:test`) |
+| `jwks.json` | The public key of the builder's throwaway signer (kid `local:` plus the SHA-256 of its public key, the form the platform's local signer uses) |
 | `verify-result.json` | The verifier's JSON output for the bundle above |
 
 The embedded verifier, `verify.command` and `README.md` are inventory entries in the manifest.
