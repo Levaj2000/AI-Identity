@@ -30,6 +30,16 @@ What it checks, by spec section:
   `attestation_list[0].signatures[0].value` when that key is present,
   else from `unmapped.signature_b64`; both present with different values
   is warned as `W-SIG-BOTH`. Both locations are outside the covered bytes.
+- **5.1/11 post-quantum seals (1.4.0)** - entries in
+  `attestation_list[0].signatures[1..]` are checked for form (algorithm 99
+  named in `algorithm`, DSSE, valid Base64 of the right length for the
+  scheme, a `signatures[0]` beside them, no repeated scheme). With
+  ``--pq-key ALGORITHM=PATH`` each seal is verified over the same DSSE
+  PAE: SLH-DSA-SHA2-128s in pure Python (stdlib only, like the ECDSA
+  check), ML-DSA-65/87 when the optional `cryptography` package provides
+  ML-DSA (otherwise reported as `I-PQ-SKIP`, never as a failure). The run of
+  records after each chain's last verified seal is reported as
+  `I-PQ-COVER`; ``--max-unsealed N`` turns a longer run into `E-PQ-COVER`.
 - **§6/§7/§11.4 chain** — per `chain_uid`: genesis omits `prev_event`;
   each successor's `prev_event.uid` / `.fingerprint.value` match the
   predecessor's `metadata.uid` / recomputed fingerprint; duplicate
@@ -53,6 +63,8 @@ check our records.
 
 Usage:
     python3 aid_emit1_validator.py FILE [FILE ...] [--key PUBKEY.pem]
+                                   [--pq-key ALGORITHM=PATH ...]
+                                   [--max-unsealed N]
                                    [--strict-gaps] [--json]
     python3 aid_emit1_validator.py - < records.ndjson
 
@@ -68,6 +80,7 @@ import binascii
 import copy
 import decimal
 import hashlib
+import hmac
 import json
 import math
 import re
@@ -83,7 +96,7 @@ if sys.version_info < (3, 10):  # noqa: UP036 — the check is the point
 
 from dataclasses import dataclass, field  # noqa: E402 — after the version gate
 
-SPEC = "AID-EMIT-1 v1.3.0-draft (docs/specs/aid-emit-1.md)"
+SPEC = "AID-EMIT-1 v1.4.0-draft (docs/specs/aid-emit-1.md)"
 DSSE_PAYLOAD_TYPE = b"application/vnd.ocsf.event+json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -352,6 +365,330 @@ def ecdsa_p256_sha256_verify(pubkey, message: bytes, der_signature: bytes) -> bo
 
 
 # ---------------------------------------------------------------------------
+# Pure-Python SLH-DSA-SHA2-128s verification (5.1, FIPS 205), stdlib only.
+# Verify-only subset of the FIPS 205 algorithms, numbered as in FIPS 205
+# (August 2024). Interoperates with liboqs SLH_DSA_PURE_SHA2_128S; the
+# platform test suite checks it against a committed liboqs vector. Names are
+# prefixed (_SLH_, _slh_, _Slh) so they cannot collide with the P-256 constants above.
+# ---------------------------------------------------------------------------
+
+_SLH_N = 16  # security parameter (bytes)
+_SLH_H = 63  # total tree height
+_SLH_D = 7  # hypertree layers
+_SLH_HP = 9  # height of each XMSS tree (h')
+_SLH_A = 12  # FORS tree height
+_SLH_K = 14  # FORS trees
+_SLH_LG_W = 4
+_SLH_W = 16
+_SLH_M = 30  # message digest length (bytes)
+_SLH_LEN1 = 32
+_SLH_LEN2 = 3
+_SLH_LEN = _SLH_LEN1 + _SLH_LEN2
+
+_SLH_PUBLIC_KEY_BYTES = 2 * _SLH_N
+_SLH_SIGNATURE_BYTES = (1 + _SLH_K * (1 + _SLH_A) + _SLH_H + _SLH_D * _SLH_LEN) * _SLH_N  # 7856
+
+# Address types (FIPS 205 section 4.2)
+_SLH_WOTS_HASH = 0
+_SLH_WOTS_PK = 1
+_SLH_TREE = 2
+_SLH_FORS_TREE = 3
+_SLH_FORS_ROOTS = 4
+
+_SLH_MD_BYTES = (_SLH_K * _SLH_A + 7) // 8  # 21
+_SLH_TREE_BYTES = (_SLH_H - _SLH_H // _SLH_D + 7) // 8  # 7
+_SLH_LEAF_BYTES = (_SLH_H // _SLH_D + 7) // 8  # 2
+
+
+class _SlhAdrs:
+    """The 32-byte hash address (FIPS 205 section 4.2)."""
+
+    __slots__ = ("b",)
+
+    def __init__(self, raw: bytes | bytearray | None = None) -> None:
+        self.b = bytearray(raw) if raw is not None else bytearray(32)
+
+    def copy(self) -> _SlhAdrs:
+        return _SlhAdrs(self.b)
+
+    def set_layer(self, v: int) -> None:
+        self.b[0:4] = v.to_bytes(4, "big")
+
+    def set_tree(self, v: int) -> None:
+        self.b[4:16] = v.to_bytes(12, "big")
+
+    def set_type_and_clear(self, v: int) -> None:
+        self.b[16:20] = v.to_bytes(4, "big")
+        self.b[20:32] = bytes(12)
+
+    def set_keypair(self, v: int) -> None:
+        self.b[20:24] = v.to_bytes(4, "big")
+
+    def get_keypair(self) -> int:
+        return int.from_bytes(self.b[20:24], "big")
+
+    def set_chain(self, v: int) -> None:
+        self.b[24:28] = v.to_bytes(4, "big")
+
+    def set_tree_height(self, v: int) -> None:
+        self.b[24:28] = v.to_bytes(4, "big")
+
+    def set_hash(self, v: int) -> None:
+        self.b[28:32] = v.to_bytes(4, "big")
+
+    def set_tree_index(self, v: int) -> None:
+        self.b[28:32] = v.to_bytes(4, "big")
+
+    def get_tree_index(self) -> int:
+        return int.from_bytes(self.b[28:32], "big")
+
+    def compressed(self) -> bytes:
+        """ADRSc, the 22-byte form the SHA2 instantiations hash (section 11.2)."""
+        b = self.b
+        return bytes(b[3:4]) + bytes(b[8:16]) + bytes(b[19:20]) + bytes(b[20:32])
+
+
+class _SlhCtx:
+    """Per-key hash context. SHA-256 of PK.seed padded to one block is the
+    same for every F, H and T_l call, so it is computed once and copied
+    (the optimization FIPS 205 section 11.2 notes)."""
+
+    __slots__ = ("pk_seed", "_base")
+
+    def __init__(self, pk_seed: bytes) -> None:
+        self.pk_seed = pk_seed
+        self._base = hashlib.sha256(pk_seed + bytes(64 - _SLH_N))
+
+    def _h(self, adrs: _SlhAdrs, data: bytes) -> bytes:
+        h = self._base.copy()
+        h.update(adrs.compressed())
+        h.update(data)
+        return h.digest()[:_SLH_N]
+
+    # F, H and T_l are all Trunc_n(SHA-256(PK.seed || pad || ADRSc || M)) at n=16.
+    f = _h
+    h = _h
+    t = _h
+
+
+def _slh_mgf1_sha256(seed: bytes, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        out += hashlib.sha256(seed + counter.to_bytes(4, "big")).digest()
+        counter += 1
+    return bytes(out[:length])
+
+
+def _slh_h_msg(r: bytes, pk_seed: bytes, pk_root: bytes, msg: bytes) -> bytes:
+    inner = hashlib.sha256(r + pk_seed + pk_root + msg).digest()
+    return _slh_mgf1_sha256(r + pk_seed + inner, _SLH_M)
+
+
+def _slh_base_2b(x: bytes, b: int, out_len: int) -> list[int]:
+    """Algorithm 4."""
+    i = bits = total = 0
+    out = []
+    mask = (1 << b) - 1
+    for _ in range(out_len):
+        while bits < b:
+            total = (total << 8) | x[i]
+            i += 1
+            bits += 8
+        bits -= b
+        out.append((total >> bits) & mask)
+    return out
+
+
+def _slh_chain(ctx: _SlhCtx, x: bytes, i: int, s: int, adrs: _SlhAdrs) -> bytes:
+    """Algorithm 5."""
+    for j in range(i, i + s):
+        adrs.set_hash(j)
+        x = ctx.f(adrs, x)
+    return x
+
+
+def _slh_wots_digits(msg: bytes) -> list[int]:
+    digits = _slh_base_2b(msg, _SLH_LG_W, _SLH_LEN1)
+    csum = sum(_SLH_W - 1 - d for d in digits)
+    csum <<= (8 - ((_SLH_LEN2 * _SLH_LG_W) % 8)) % 8
+    digits += _slh_base_2b(
+        csum.to_bytes((_SLH_LEN2 * _SLH_LG_W + 7) // 8, "big"), _SLH_LG_W, _SLH_LEN2
+    )
+    return digits
+
+
+def _slh_wots_pk_from_chains(ctx: _SlhCtx, tops: list[bytes], adrs: _SlhAdrs) -> bytes:
+    pk_adrs = adrs.copy()
+    pk_adrs.set_type_and_clear(_SLH_WOTS_PK)
+    pk_adrs.set_keypair(adrs.get_keypair())
+    return ctx.t(pk_adrs, b"".join(tops))
+
+
+def _slh_wots_pk_from_sig(ctx: _SlhCtx, sig: bytes, msg: bytes, adrs: _SlhAdrs) -> bytes:
+    """Algorithm 8."""
+    digits = _slh_wots_digits(msg)
+    tops = []
+    for i in range(_SLH_LEN):
+        adrs.set_chain(i)
+        tops.append(
+            _slh_chain(
+                ctx, sig[i * _SLH_N : (i + 1) * _SLH_N], digits[i], _SLH_W - 1 - digits[i], adrs
+            )
+        )
+    return _slh_wots_pk_from_chains(ctx, tops, adrs)
+
+
+def _slh_xmss_pk_from_sig(ctx: _SlhCtx, idx: int, sig: bytes, msg: bytes, adrs: _SlhAdrs) -> bytes:
+    """Algorithm 11."""
+    adrs.set_type_and_clear(_SLH_WOTS_HASH)
+    adrs.set_keypair(idx)
+    node = _slh_wots_pk_from_sig(ctx, sig[: _SLH_LEN * _SLH_N], msg, adrs)
+    auth = sig[_SLH_LEN * _SLH_N :]
+    adrs.set_type_and_clear(_SLH_TREE)
+    adrs.set_tree_index(idx)
+    for k in range(_SLH_HP):
+        adrs.set_tree_height(k + 1)
+        a_k = auth[k * _SLH_N : (k + 1) * _SLH_N]
+        if (idx >> k) & 1 == 0:
+            adrs.set_tree_index(adrs.get_tree_index() // 2)
+            node = ctx.h(adrs, node + a_k)
+        else:
+            adrs.set_tree_index((adrs.get_tree_index() - 1) // 2)
+            node = ctx.h(adrs, a_k + node)
+    return node
+
+
+def _slh_ht_verify(
+    ctx: _SlhCtx, msg: bytes, sig_ht: bytes, idx_tree: int, idx_leaf: int, pk_root: bytes
+) -> bool:
+    """Algorithm 13."""
+    step = (_SLH_HP + _SLH_LEN) * _SLH_N
+    adrs = _SlhAdrs()
+    adrs.set_tree(idx_tree)
+    node = _slh_xmss_pk_from_sig(ctx, idx_leaf, sig_ht[:step], msg, adrs)
+    for j in range(1, _SLH_D):
+        idx_leaf = idx_tree % (1 << _SLH_HP)
+        idx_tree >>= _SLH_HP
+        adrs.set_layer(j)
+        adrs.set_tree(idx_tree)
+        node = _slh_xmss_pk_from_sig(ctx, idx_leaf, sig_ht[j * step : (j + 1) * step], node, adrs)
+    return hmac.compare_digest(node, pk_root)
+
+
+def _slh_fors_pk_from_sig(ctx: _SlhCtx, sig_fors: bytes, md: bytes, adrs: _SlhAdrs) -> bytes:
+    """Algorithm 17."""
+    roots = []
+    for i, index in enumerate(_slh_base_2b(md, _SLH_A, _SLH_K)):
+        base = i * (_SLH_A + 1) * _SLH_N
+        adrs.set_tree_height(0)
+        adrs.set_tree_index((i << _SLH_A) + index)
+        node = ctx.f(adrs, sig_fors[base : base + _SLH_N])
+        for j in range(_SLH_A):
+            a_j = sig_fors[base + (j + 1) * _SLH_N : base + (j + 2) * _SLH_N]
+            adrs.set_tree_height(j + 1)
+            if (index >> j) & 1 == 0:
+                adrs.set_tree_index(adrs.get_tree_index() // 2)
+                node = ctx.h(adrs, node + a_j)
+            else:
+                adrs.set_tree_index((adrs.get_tree_index() - 1) // 2)
+                node = ctx.h(adrs, a_j + node)
+        roots.append(node)
+    pk_adrs = adrs.copy()
+    pk_adrs.set_type_and_clear(_SLH_FORS_ROOTS)
+    pk_adrs.set_keypair(adrs.get_keypair())
+    return ctx.t(pk_adrs, b"".join(roots))
+
+
+def _slh_split_digest(digest: bytes) -> tuple[bytes, int, int]:
+    md = digest[:_SLH_MD_BYTES]
+    idx_tree = int.from_bytes(digest[_SLH_MD_BYTES : _SLH_MD_BYTES + _SLH_TREE_BYTES], "big")
+    idx_tree %= 1 << (_SLH_H - _SLH_H // _SLH_D)
+    off = _SLH_MD_BYTES + _SLH_TREE_BYTES
+    idx_leaf = int.from_bytes(digest[off : off + _SLH_LEAF_BYTES], "big") % (
+        1 << (_SLH_H // _SLH_D)
+    )
+    return md, idx_tree, idx_leaf
+
+
+def _slh_fors_adrs(idx_tree: int, idx_leaf: int) -> _SlhAdrs:
+    adrs = _SlhAdrs()
+    adrs.set_tree(idx_tree)
+    adrs.set_type_and_clear(_SLH_FORS_TREE)
+    adrs.set_keypair(idx_leaf)
+    return adrs
+
+
+def slh_dsa_sha2_128s_verify(public_key: bytes, msg: bytes, signature: bytes) -> bool:
+    """FIPS 205 Algorithms 24 and 20, pure mode, empty context. Never raises."""
+    if len(public_key) != _SLH_PUBLIC_KEY_BYTES or len(signature) != _SLH_SIGNATURE_BYTES:
+        return False
+    pk_seed, pk_root = public_key[:_SLH_N], public_key[_SLH_N:]
+    m = b"\x00\x00" + msg  # pure-mode prefix: domain 0, context length 0
+    r = signature[:_SLH_N]
+    fors_end = (1 + _SLH_K * (1 + _SLH_A)) * _SLH_N
+    md, idx_tree, idx_leaf = _slh_split_digest(_slh_h_msg(r, pk_seed, pk_root, m))
+    hctx = _SlhCtx(pk_seed)
+    pk_fors = _slh_fors_pk_from_sig(
+        hctx, signature[_SLH_N:fors_end], md, _slh_fors_adrs(idx_tree, idx_leaf)
+    )
+    return _slh_ht_verify(hctx, pk_fors, signature[fors_end:], idx_tree, idx_leaf, pk_root)
+
+
+def mldsa_verify(algorithm: str, public_key: bytes, msg: bytes, signature: bytes):
+    """ML-DSA via the optional `cryptography` package: True/False, or None when
+    the package (or its ML-DSA support) is not installed. Pure mode, empty
+    context, as section 5.1 fixes."""
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+    except ImportError:
+        return None
+    cls = {"ML-DSA-65": "MLDSA65PublicKey", "ML-DSA-87": "MLDSA87PublicKey"}[algorithm]
+    key_cls = getattr(mldsa, cls, None)
+    if key_cls is None:
+        return None
+    try:
+        key_cls.from_public_bytes(public_key).verify(signature, msg)
+    except (InvalidSignature, ValueError):
+        return False
+    return True
+
+
+# Section 5.1: additional-signature schemes -> (signature bytes, public key bytes).
+PQ_ALGORITHMS = {
+    "ML-DSA-65": (3309, 1952),
+    "ML-DSA-87": (4627, 2592),
+    "SLH-DSA-SHA2-128s": (_SLH_SIGNATURE_BYTES, _SLH_PUBLIC_KEY_BYTES),
+}
+
+
+def pq_verify(algorithm: str, public_key: bytes, msg: bytes, signature: bytes):
+    """True / False, or None when this environment cannot verify ``algorithm``."""
+    if algorithm == "SLH-DSA-SHA2-128s":
+        return slh_dsa_sha2_128s_verify(public_key, msg, signature)
+    return mldsa_verify(algorithm, public_key, msg, signature)
+
+
+def load_pq_public_key(algorithm: str, data: bytes) -> bytes:
+    """A key file holds the raw public key bytes, or their standard Base64."""
+    if algorithm not in PQ_ALGORITHMS:
+        raise ValueError(
+            f"unknown algorithm {algorithm!r}; expected one of {', '.join(PQ_ALGORITHMS)}"
+        )
+    want = PQ_ALGORITHMS[algorithm][1]
+    if len(data) == want:
+        return data
+    try:
+        raw = base64.b64decode(b"".join(data.split()), validate=True)
+    except (binascii.Error, ValueError):
+        raw = b""
+    if len(raw) != want:
+        raise ValueError(f"{algorithm} public key must be {want} bytes (raw or Base64)")
+    return raw
+
+
+# ---------------------------------------------------------------------------
 # Findings
 # ---------------------------------------------------------------------------
 
@@ -359,6 +696,7 @@ def ecdsa_p256_sha256_verify(pubkey, message: bytes, der_signature: bytes) -> bo
 @dataclass
 class Findings:
     items: list = field(default_factory=list)
+    pq_sealed: set = field(default_factory=set)  # record numbers with a verified seal
 
     def add(self, level: str, code: str, record: int | None, message: str) -> None:
         self.items.append({"level": level, "code": code, "record": record, "message": message})
@@ -382,7 +720,7 @@ class Findings:
 # ---------------------------------------------------------------------------
 
 
-def check_record(ev: dict, idx: int, out: Findings, pubkey=None) -> str | None:
+def check_record(ev: dict, idx: int, out: Findings, pubkey=None, pq_keys=None) -> str | None:
     """Validate one record; return its recomputed fingerprint (hex) or None."""
     atts = ev.get("attestation_list")
     chained = isinstance(atts, list) and len(atts) > 0
@@ -517,7 +855,74 @@ def check_record(ev: dict, idx: int, out: Findings, pubkey=None) -> str | None:
         else:
             out.info("I-SIG-SKIP", idx, "signature present; no --key given, verification skipped")
 
+    if isinstance(sigs, list) and len(sigs) > 1:
+        check_pq_seals(ev, idx, out, sigs, signed, pq_keys)
+
     return recomputed
+
+
+def check_pq_seals(ev: dict, idx: int, out: Findings, sigs: list, signed: bool, pq_keys) -> None:
+    """Section 5.1: additional signatures in ``signatures[1..]``."""
+    if not signed:
+        out.error(
+            "E-PQ-PRIMARY", idx, "additional signatures without a signatures[0] signature (5.1)"
+        )
+    seen: set = set()
+    message = None
+    for pos, entry in enumerate(sigs[1:], start=1):
+        where = f"signatures[{pos}]"
+        if not isinstance(entry, dict) or "value" not in entry:
+            out.error("E-PQ-DESC", idx, f"{where} is not a digital_signature with a value (5.1)")
+            continue
+        alg = entry.get("algorithm")
+        if entry.get("algorithm_id") != 99:
+            out.error("E-PQ-ALG", idx, f"{where}.algorithm_id != 99 (Other) (5.1)")
+        if entry.get("serialization_id") != 5:
+            out.error("E-PQ-SER", idx, f"{where}.serialization_id != 5 (DSSE) (5.1)")
+        if alg in seen:
+            out.error("E-PQ-DUP", idx, f"two additional signatures name {alg!r} (5.1)")
+        seen.add(alg)
+        if alg not in PQ_ALGORITHMS:
+            out.info("I-PQ-UNKNOWN", idx, f"{where}: algorithm {alg!r} not implemented; ignored")
+            continue
+        try:
+            if not isinstance(entry["value"], str):
+                raise ValueError("not a string")
+            sig = base64.b64decode(entry["value"], validate=True)
+        except (binascii.Error, ValueError):
+            out.error("E-PQ-B64", idx, f"{where}.value is not valid base64 (5.1)")
+            continue
+        if len(sig) != PQ_ALGORITHMS[alg][0]:
+            out.error(
+                "E-PQ-LEN",
+                idx,
+                f"{where}: {alg} signature is {len(sig)} bytes, expected "
+                f"{PQ_ALGORITHMS[alg][0]} (5.1)",
+            )
+            continue
+        keys = (pq_keys or {}).get(alg) or []
+        if not keys:
+            out.info("I-PQ-SKIP", idx, f"{where}: {alg} seal present; no --pq-key for it")
+            continue
+        if message is None:
+            message = dsse_pae(covered_bytes(ev))
+        results = [pq_verify(alg, key, message, sig) for key in keys]
+        if any(r is True for r in results):
+            out.pq_sealed.add(idx)
+            out.info("I-PQ-OK", idx, f"{where}: {alg} seal verifies over the DSSE PAE (5.1)")
+        elif all(r is None for r in results):
+            out.info(
+                "I-PQ-SKIP",
+                idx,
+                f"{where}: {alg} seal present; this Python cannot verify it "
+                "(install the cryptography package with ML-DSA support)",
+            )
+        else:
+            out.error(
+                "E-PQ-VERIFY",
+                idx,
+                f"{where}: {alg} seal does not verify under any given key (11, step 5)",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -646,12 +1051,37 @@ def check_chains(
             prev_seq = seq
 
 
+def check_pq_coverage(events: list[dict], out: Findings, max_unsealed: int | None) -> None:
+    """Section 11, step 5: report each chain's run after its last verified seal."""
+    chains: dict[str, list[int]] = {}
+    for idx, ev in enumerate(events, start=1):
+        atts = ev.get("attestation_list")
+        if isinstance(atts, list) and atts and isinstance(atts[0], dict):
+            chain = atts[0].get("chain_uid")
+            if chain:
+                chains.setdefault(chain, []).append(idx)
+    for chain, records in chains.items():
+        sealed = [i for i in records if i in out.pq_sealed]
+        run = len(records) - (records.index(sealed[-1]) + 1) if sealed else len(records)
+        last = f"record {sealed[-1]}" if sealed else "none in input"
+        msg = (
+            f"chain {chain!r}: last verified post-quantum seal {last}; "
+            f"{run} record(s) after it rest on ECDSA alone (5.1)"
+        )
+        if max_unsealed is not None and run > max_unsealed:
+            out.error("E-PQ-COVER", records[-1], msg + f", over --max-unsealed {max_unsealed}")
+        else:
+            out.info("I-PQ-COVER", records[-1], msg)
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
 
-def validate_stream(lines, out: Findings, pubkey=None, strict_gaps=False) -> int:
+def validate_stream(
+    lines, out: Findings, pubkey=None, strict_gaps=False, pq_keys=None, max_unsealed=None
+) -> int:
     events = []
     for lineno, line in enumerate(lines, start=1):
         line = line.strip()
@@ -667,8 +1097,12 @@ def validate_stream(lines, out: Findings, pubkey=None, strict_gaps=False) -> int
             continue
         events.append(ev)
 
-    fingerprints = [check_record(ev, i, out, pubkey) for i, ev in enumerate(events, start=1)]
+    fingerprints = [
+        check_record(ev, i, out, pubkey, pq_keys) for i, ev in enumerate(events, start=1)
+    ]
     check_chains(events, fingerprints, out, strict_gaps)
+    if pq_keys or max_unsealed is not None:
+        check_pq_coverage(events, out, max_unsealed)
     return len(events)
 
 
@@ -677,6 +1111,21 @@ def main(argv=None) -> int:
     parser.add_argument("files", nargs="+", help="NDJSON record files ('-' for stdin)")
     parser.add_argument(
         "--key", help="PEM P-256 public key for signature verification (§11 step 3)"
+    )
+    parser.add_argument(
+        "--pq-key",
+        action="append",
+        default=[],
+        metavar="ALGORITHM=PATH",
+        help="post-quantum seal public key (raw bytes or Base64), repeatable (5.1); "
+        f"ALGORITHM is one of {', '.join(PQ_ALGORITHMS)}",
+    )
+    parser.add_argument(
+        "--max-unsealed",
+        type=int,
+        default=None,
+        metavar="N",
+        help="fail a chain whose last N+1 or more records carry no verified seal (11, step 5)",
     )
     parser.add_argument(
         "--strict-gaps", action="store_true", help="treat stream_seq gaps as errors (CI mode)"
@@ -693,15 +1142,32 @@ def main(argv=None) -> int:
             print(f"error: cannot load public key: {exc}", file=sys.stderr)
             return 2
 
+    pq_keys: dict[str, list[bytes]] = {}
+    for spec in args.pq_key:
+        alg, sep, path = spec.partition("=")
+        if not sep or not path:
+            print(f"error: --pq-key expects ALGORITHM=PATH, got {spec!r}", file=sys.stderr)
+            return 2
+        try:
+            with open(path, "rb") as fh:
+                pq_keys.setdefault(alg, []).append(load_pq_public_key(alg, fh.read()))
+        except (OSError, ValueError) as exc:
+            print(f"error: cannot load post-quantum key {spec!r}: {exc}", file=sys.stderr)
+            return 2
+
     out = Findings()
     total = 0
     for path in args.files:
         try:
             if path == "-":
-                total += validate_stream(sys.stdin, out, pubkey, args.strict_gaps)
+                total += validate_stream(
+                    sys.stdin, out, pubkey, args.strict_gaps, pq_keys, args.max_unsealed
+                )
             else:
                 with open(path, encoding="utf-8") as fh:
-                    total += validate_stream(fh, out, pubkey, args.strict_gaps)
+                    total += validate_stream(
+                        fh, out, pubkey, args.strict_gaps, pq_keys, args.max_unsealed
+                    )
         except OSError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
