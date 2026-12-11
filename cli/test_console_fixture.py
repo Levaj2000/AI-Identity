@@ -34,7 +34,7 @@ PLACEHOLDERS = {
 }
 MEMBERS = (
     "manifest.json",
-    "case-file-f1e2d3c4-2026-09-29.json",
+    "case-file-7bf6316f-2026-12-04.json",
     "evidence-anchor/checkpoints.json",
     "evidence-anchor/inclusion-proofs.json",
     "retention/tombstones.json",

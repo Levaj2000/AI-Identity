@@ -4,12 +4,12 @@
     "tool": "ai-identity-verify",
     "version": "1.6.0",
     "command": "bundle",
-    "timestamp": "2026-12-04T21:36:54Z",
+    "timestamp": "2026-12-08T20:58:20Z",
     "result": "verified",
     "format": "ai-identity-case-file/v1",
     "scope": {
       "type": "org",
-      "org_id": "f1e2d3c4-b5a6-4798-8877-66554433abcd"
+      "org_id": "7bf6316f-dd1f-42d8-9b47-96c3df243e09"
     },
     "tiers": {
       "P": {

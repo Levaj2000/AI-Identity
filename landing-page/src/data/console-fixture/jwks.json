@@ -1,1 +1,1 @@
-{"keys": [{"kty": "EC", "crv": "P-256", "x": "29ifLgFIbqACsgnEWxRI9HgMVh2f5uup7xjezz-USUY", "y": "JxibVe4hWV4fxj67GZOq02OjNpWriaboMfLG_RHNC_8", "kid": "local:test"}]}
+{"keys": [{"kty": "EC", "crv": "P-256", "x": "IwLOA5lGiozT8JQalyLZLH94DQmu4ovGXZgVnmFEp2I", "y": "7pkYGMoO_fCNoV_nMFcAUW6byHiK03Mjw7BDz_4NxkQ", "kid": "local:3082925fcab62ca0fc69f6f530891d58b8a2ddfb1fcd1e90f0da2156ca29c14c"}]}

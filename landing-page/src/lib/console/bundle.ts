@@ -1,5 +1,5 @@
 import manifestEnvelope from "@/data/console-fixture/manifest.json";
-import reportDocument from "@/data/console-fixture/case-file-f1e2d3c4-2026-09-29.json";
+import reportDocument from "@/data/console-fixture/case-file-7bf6316f-2026-12-04.json";
 import checkpointDocument from "@/data/console-fixture/evidence-anchor/checkpoints.json";
 import proofDocument from "@/data/console-fixture/evidence-anchor/inclusion-proofs.json";
 import tombstoneDocument from "@/data/console-fixture/retention/tombstones.json";
