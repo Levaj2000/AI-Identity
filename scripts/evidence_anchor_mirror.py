@@ -10,7 +10,9 @@ Before overwriting, it enforces the property that makes the mirror a witness
 and not just a cache — **the history it already holds may only grow**:
 
 * every previously mirrored ``merkle_root`` must still be present in the
-  fresh fetch, with a byte-identical entry (envelope included), and
+  fresh fetch, with every field it was mirrored with still served and
+  byte-identical (envelope included). A field the feed adds later is accepted
+  and, once written to the snapshot, held to the same rule, and
 * no fresh entry may reuse a mirrored ``(org_id, first_audit_id)`` slot with
   a different root (that would be a rewritten batch).
 
@@ -38,8 +40,8 @@ SNAPSHOT = "checkpoints.ndjson"
 STATE = "mirror-state.json"
 
 
-def _canonical(entry: dict) -> str:
-    return json.dumps(entry, sort_keys=True, separators=(",", ":"))
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
 def fetch_history(base_url: str) -> list[dict]:
@@ -75,9 +77,26 @@ def check_append_only(previous: list[dict], fresh: list[dict]) -> list[str]:
                 )
             else:
                 violations.append(f"DISAPPEARED: mirrored checkpoint {root} is no longer served")
-        elif _canonical(current) != _canonical(held):
-            violations.append(f"MUTATED: checkpoint {root} is served with different content")
+            continue
+        for field, value in held.items():
+            if field not in current:
+                violations.append(f"MUTATED: checkpoint {root} no longer serves {field!r}")
+            elif _canonical(current[field]) != _canonical(value):
+                violations.append(
+                    f"MUTATED: checkpoint {root} is served with a different {field!r}"
+                )
     return violations
+
+
+def added_fields(previous: list[dict], fresh: list[dict]) -> dict[str, int]:
+    """Fields the feed now serves on mirrored checkpoints that the snapshot lacks."""
+    fresh_by_root = {e["merkle_root"]: e for e in fresh}
+    counts: dict[str, int] = {}
+    for held in previous:
+        current = fresh_by_root.get(held["merkle_root"], {})
+        for field in current.keys() - held.keys():
+            counts[field] = counts.get(field, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def main() -> int:
@@ -107,6 +126,9 @@ def main() -> int:
         for v in violations:
             print(f"  - {v}", file=sys.stderr)
         return 2
+
+    for field, count in added_fields(previous, fresh).items():
+        print(f"feed added field {field!r} to {count} mirrored checkpoints; held fields unchanged")
 
     out.mkdir(parents=True, exist_ok=True)
     snapshot_path.write_text("".join(_canonical(e) + "\n" for e in fresh))

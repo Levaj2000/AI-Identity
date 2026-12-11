@@ -76,8 +76,10 @@ Properties that make it a witness rather than a cache:
   `https://raw.githubusercontent.com/<owner>/<repo>/evidence-anchor-mirror/checkpoints.ndjson`.
 - **Append-only, enforced.** Before writing, the script verifies the fresh
   fetch *extends* what the mirror holds: every mirrored `merkle_root` must
-  still be served byte-identically, and no `(org_id, first_audit_id)` batch
-  slot may reappear under a different root. A violation refuses the update,
+  still be served with every field the mirror holds for it byte-identical,
+  and no `(org_id, first_audit_id)` batch slot may reappear under a different
+  root. A field the feed adds to existing entries (such as `pq_envelope`) is
+  accepted, logged, and held to the same rule from the next snapshot on. A violation refuses the update,
   fails the run loudly (GitHub's failure email), and leaves the existing
   branch as the evidence.
 - **Timestamped custody.** Every snapshot is a git commit; GitHub's commit
