@@ -7,8 +7,8 @@
 | **Status**    | Draft — open for conformance review                              |
 | **Date**      | 2026-12-03                                                       |
 | **License**   | Apache-2.0 (same as the reference implementation)                |
-| **Reference implementation** | [`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit) (the in-tree port, section 12); [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit) is the original adapter and carries pre-1.3.0 records |
-| **Conformance vectors** | `SAMPLE-OUTPUT.md`, `SAMPLE-OUTPUT-DECISIONS.md` and `SAMPLE-OUTPUT-PROVENANCE.md` in the [reference implementation](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit) (section 12) |
+| **Reference implementation** | [`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/af73da03957bd9d58387d9a0e224413614445f74/reference/plugins/ocsf-audit) (the in-tree port, section 12); [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit) is the original adapter and carries pre-1.3.0 records |
+| **Conformance vectors** | `SAMPLE-OUTPUT.md`, `SAMPLE-OUTPUT-DECISIONS.md` and `SAMPLE-OUTPUT-PROVENANCE.md` in the [reference implementation](https://github.com/praxis-proxy/policy/tree/af73da03957bd9d58387d9a0e224413614445f74/reference/plugins/ocsf-audit) (section 12) |
 
 ---
 
@@ -606,7 +606,7 @@ standalone validator below both implement it.
 **Emitter conformance:** produces records satisfying §3–§9 that pass the §11
 procedure. The committed, deterministic outputs of the reference emitter are
 the conformance vectors. From 1.3.0 they are the copies in the reference
-implementation ([`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit)),
+implementation ([`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/af73da03957bd9d58387d9a0e224413614445f74/reference/plugins/ocsf-audit)),
 regenerated for OCSF 1.10.0 with the signature bytes in
 `digital_signature.value`. The links below are the pre-1.3.0 copies in this
 repository, kept for verifiers that still read records from older builds:
@@ -772,7 +772,7 @@ reports a record whose two signature locations disagree.
 - RFC 6979 — Deterministic ECDSA.
 - RFC 2119 / RFC 8174 — conformance key words.
 - Reference implementation and vectors:
-  [`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/c61d0440cb0486a4d18352a6441987ab66fd1160/reference/plugins/ocsf-audit); pre-1.3.0
+  [`praxis-proxy/policy` `reference/plugins/ocsf-audit`](https://github.com/praxis-proxy/policy/tree/af73da03957bd9d58387d9a0e224413614445f74/reference/plugins/ocsf-audit); pre-1.3.0
   adapter and vectors: [`integrations/cpex-ocsf-audit`](../../integrations/cpex-ocsf-audit).
 - Host seam: cpex PR #166 (canonical until the praxis seam lands — see the
   sequencing rule in

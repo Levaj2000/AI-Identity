@@ -8,6 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **AID-EMIT-1 points at the merged reference emitter.** The spec's links to the reference implementation and its conformance vectors in praxis-proxy/policy now pin the merge of the OCSF 1.10.0 change (praxis-proxy/policy#412) instead of that PR's head commit. The vector files are identical at both commits, so no record or verdict changes.
+
 ## [0.8.0] - 2026-12-17
 
 ### Added
