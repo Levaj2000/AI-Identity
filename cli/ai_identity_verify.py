@@ -1773,14 +1773,19 @@ def cmd_inclusion_proof(args: argparse.Namespace) -> int:
     return 1
 
 
-# -- Case File bundle verification (bundle format v1) ---------------------
+# -- Case File bundle verification (bundle formats v1 and v2) -------------
 #
 # Implements docs/forensics/export-bundle-format.md sections 7.1 to 7.5: one
 # command that reads a whole Case File (ZIP or extracted directory) and reports
-# each verification tier separately. Every v1-only rule lives here; the
+# each verification tier separately. Every bundle-only rule lives here; the
 # report/chain/attestation/inclusion-proof subcommands keep their verdicts.
 
-BUNDLE_FORMAT = "ai-identity-case-file/v1"
+# Format -> curves its signatures may use (spec section 8.1). v1 stays P-256
+# only, so a v1 bundle always verifies with CLI 1.6.0 as well.
+BUNDLE_FORMATS = {
+    "ai-identity-case-file/v1": ("P-256",),
+    "ai-identity-case-file/v2": ("P-256", "P-384"),
+}
 MANIFEST_PAYLOAD_TYPE = "application/vnd.ai-identity.case-file-manifest+json"
 MANIFEST_PATH = "manifest.json"
 BUNDLE_SCOPES = ("org", "agent", "incident")
@@ -1915,6 +1920,7 @@ class _PublicKeyRing:
         self._ec = ec
         self._pinned = None
         self._jwks: dict[str, dict[str, Any]] = {}
+        self._format: str | None = None
         if args.pubkey and args.jwks:
             print("Error: --pubkey and --jwks are mutually exclusive; pick one.", file=sys.stderr)
             sys.exit(2)
@@ -1945,7 +1951,23 @@ class _PublicKeyRing:
             if isinstance(jwk, dict) and isinstance(jwk.get("kid"), str):
                 self._jwks[jwk["kid"]] = jwk
 
+    def require_format(self, bundle_format: str) -> None:
+        """From here on, refuse keys on a curve ``bundle_format`` does not allow."""
+        self._format = bundle_format
+
     def resolve(self, kid: Any, artifact: str):
+        key = self._find(kid, artifact)
+        if self._format is not None:
+            allowed = BUNDLE_FORMATS[self._format]
+            if not any(isinstance(key.curve, type(_ec_curve(crv))) for crv in allowed):
+                raise _BundleRejectError(
+                    artifact,
+                    f"signed on {key.curve.name}, but format {self._format!r} "
+                    f"allows only {' or '.join(allowed)}",
+                )
+        return key
+
+    def _find(self, kid: Any, artifact: str):
         if self._pinned is not None:
             return self._pinned
         jwk = self._jwks.get(kid) if isinstance(kid, str) else None
@@ -2040,19 +2062,23 @@ def _bundle_checkpoint(
 
 def _bundle_manifest(files: dict[str, bytes], keyring: _PublicKeyRing) -> dict[str, Any]:
     """Spec section 7.1 step 2: signature, versions, and the exact file inventory."""
-    manifest = _bundle_dsse_payload(
-        _bundle_json(files, MANIFEST_PATH), MANIFEST_PAYLOAD_TYPE, keyring, MANIFEST_PATH
-    )
+    envelope = _bundle_json(files, MANIFEST_PATH)
+    manifest = _bundle_dsse_payload(envelope, MANIFEST_PAYLOAD_TYPE, keyring, MANIFEST_PATH)
     if manifest.get("schema_version") != 1:
         raise _BundleRejectError(
             MANIFEST_PATH,
             f"schema_version {manifest.get('schema_version')!r}, this verifier understands 1",
         )
-    if manifest.get("format") != BUNDLE_FORMAT:
+    bundle_format = manifest.get("format")
+    if not isinstance(bundle_format, str) or bundle_format not in BUNDLE_FORMATS:
+        understood = " and ".join(repr(name) for name in BUNDLE_FORMATS)
         raise _BundleRejectError(
-            MANIFEST_PATH,
-            f"format {manifest.get('format')!r}, this verifier understands {BUNDLE_FORMAT!r}",
+            MANIFEST_PATH, f"format {bundle_format!r}, this verifier understands {understood}"
         )
+    # The format is only known once the manifest verifies, so its own key is
+    # checked against it here; every later signature is checked on resolve.
+    keyring.require_format(bundle_format)
+    keyring.resolve(envelope["signatures"][0].get("keyid"), MANIFEST_PATH)
 
     entries = manifest.get("files")
     if not isinstance(entries, list):
@@ -2714,7 +2740,7 @@ def _print_bundle_result(path: str, ctx: dict[str, Any] | None, tiers: dict[str,
     print(f"  Bundle:   {os.path.basename(os.path.normpath(path))}")
     if ctx is not None:
         if ctx["manifest"] is not None:
-            print(f"  Format:   {BUNDLE_FORMAT} (manifest signature valid)")
+            print(f"  Format:   {ctx['manifest']['format']} (manifest signature valid)")
         else:
             print("  Format:   pre-v1 (no manifest.json: bundle integrity unsigned)")
         scope = ctx["scope"]["type"]
@@ -2831,7 +2857,7 @@ def cmd_bundle(args: argparse.Namespace) -> int:
                     "command": "bundle",
                     "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "result": result,
-                    "format": BUNDLE_FORMAT if ctx and ctx["manifest"] is not None else None,
+                    "format": ctx["manifest"]["format"] if ctx and ctx["manifest"] else None,
                     "scope": ctx["scope"] if ctx else None,
                     "tiers": tiers,
                 },

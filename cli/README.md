@@ -169,6 +169,8 @@ AI Identity - Case File Bundle Verification
   anchored hashes, so it is never `VERIFIED`. The platform has signed `manifest.json`
   since 2026-09-30, so current exports are v1. A bundle issued before that date, or an
   export whose scope carries no org, still reads as pre-v1.
+- **Formats v1 and v2.** v1 bundles carry P-256 signatures only. v2 bundles may also
+  carry P-384 and need CLI 1.7.0 or later. A P-384 signature in a v1 bundle is rejected.
 - **Scopes.** Only an `org` export claims completeness. `agent` and `incident` exports
   are slices: a sequence gap there is other activity, not a deletion.
 - **Machine-readable output.** `--json` gives a `result` of `verified`, `rejected` or
