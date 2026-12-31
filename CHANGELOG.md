@@ -8,7 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **The offline verifier accepts P-384 signatures (CLI 1.7.0).** `attestation`, `inclusion-proof`, `chain --tombstones` and `bundle` now verify ECDSA P-384 with SHA-384 as well as P-256 with SHA-256, from a JWKS or a pinned PEM. The curve of the trusted key fixes the digest. NIST disallows new signatures on curves under 384 bits after 2027-12-31, so the signing key has to be able to move; the platform still signs with P-256 today, and P-256 evidence keeps verifying. CLI 1.6.0 and earlier reject P-384 evidence.
+
 ### Changed
+- **A pinned PEM on a curve other than P-256 or P-384 is refused with exit code 2 (CLI 1.7.0).** `--pubkey` took any EC curve and checked it with SHA-256, although the format never allowed that. `--jwks` already refused other curves.
 - **AID-EMIT-1 points at the merged reference emitter.** The spec's links to the reference implementation and its conformance vectors in praxis-proxy/policy now pin the merge of the OCSF 1.10.0 change (praxis-proxy/policy#412) instead of that PR's head commit. The vector files are identical at both commits, so no record or verdict changes. (#621)
 
 ## [0.8.0] - 2026-12-17

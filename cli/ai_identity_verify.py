@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"
 TOOL_NAME = "ai-identity-verify"
 GENESIS = "GENESIS"
 
@@ -1249,7 +1249,7 @@ def cmd_chain(args: argparse.Namespace) -> int:
     return _cmd_chain_full(args, keys, entries, total)
 
 
-# ── Attestation verification (DSSE + ECDSA P-256) ──────────────────────
+# ── Attestation verification (DSSE + ECDSA) ────────────────────────────
 #
 # Unlike the HMAC-only `report` and `chain` commands, the public-key
 # commands (`attestation`, `inclusion-proof`) need asymmetric crypto. We
@@ -1282,6 +1282,34 @@ def _require_cryptography(command: str) -> None:
             file=sys.stderr,
         )
         sys.exit(2)
+
+
+# JWK curve name -> (cryptography curve class, digest class). The curve fixes
+# the digest, so a signature made with the other digest never verifies. P-256
+# stays for evidence already issued; NIST ends new P-256 signatures after 2027.
+_EC_CURVES = {"P-256": ("SECP256R1", "SHA256"), "P-384": ("SECP384R1", "SHA384")}
+_EC_CURVE_NAMES = " or ".join(_EC_CURVES)
+
+
+def _ec_curve(crv: Any) -> Any:
+    """The curve object for a JWK ``crv``, or None if it is not supported."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    if not isinstance(crv, str) or crv not in _EC_CURVES:
+        return None
+    return getattr(ec, _EC_CURVES[crv][0])()
+
+
+def _ecdsa_algorithm(public_key: Any) -> Any:
+    """The ECDSA algorithm for a key's curve, or None if the key is not supported."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    if isinstance(public_key, ec.EllipticCurvePublicKey):
+        for curve, digest in _EC_CURVES.values():
+            if isinstance(public_key.curve, getattr(ec, curve)):
+                return ec.ECDSA(getattr(hashes, digest)())
+    return None
 
 
 def _base64_decode(value: str, field: str) -> bytes:
@@ -1369,9 +1397,9 @@ def _load_public_key(args: argparse.Namespace, envelope_kid: str):
         except ValueError as exc:
             print(f"Error: Could not parse PEM public key: {exc}", file=sys.stderr)
             sys.exit(2)
-        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+        if _ecdsa_algorithm(public_key) is None:
             print(
-                "Error: Public key is not an EC key (attestation format requires ECDSA P-256).",
+                f"Error: Public key is not an EC {_EC_CURVE_NAMES} key.",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -1400,9 +1428,10 @@ def _load_public_key(args: argparse.Namespace, envelope_kid: str):
         )
         sys.exit(1)
 
-    if match.get("kty") != "EC" or match.get("crv") != "P-256":
+    curve = _ec_curve(match.get("crv"))
+    if match.get("kty") != "EC" or curve is None:
         print(
-            f"Error: JWK kid={envelope_kid!r} is not EC/P-256 "
+            f"Error: JWK kid={envelope_kid!r} is not an EC {_EC_CURVE_NAMES} key "
             f"(kty={match.get('kty')!r}, crv={match.get('crv')!r}).",
             file=sys.stderr,
         )
@@ -1413,7 +1442,7 @@ def _load_public_key(args: argparse.Namespace, envelope_kid: str):
     numbers = ec.EllipticCurvePublicNumbers(
         x=int.from_bytes(x_bytes, "big"),
         y=int.from_bytes(y_bytes, "big"),
-        curve=ec.SECP256R1(),
+        curve=curve,
     )
     return numbers.public_key()
 
@@ -1507,14 +1536,12 @@ def cmd_attestation(args: argparse.Namespace) -> int:
 
     # Signature verify --------------------------------------------------
     from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
 
     signing_input = _dsse_pae(ATTESTATION_PAYLOAD_TYPE, payload_bytes)
     sig_valid = True
     sig_error: str | None = None
     try:
-        public_key.verify(signature_der, signing_input, ec.ECDSA(hashes.SHA256()))
+        public_key.verify(signature_der, signing_input, _ecdsa_algorithm(public_key))
     except InvalidSignature:
         sig_valid = False
         sig_error = "signature does not verify against the supplied public key"
@@ -1604,7 +1631,7 @@ def cmd_attestation(args: argparse.Namespace) -> int:
 #
 # Verifies that a single audit event is committed to a signed Merkle
 # checkpoint, using ONLY the public key + SHA-256 — no shared secret. The
-# checkpoint signature reuses the same DSSE/ECDSA-P256 path as `attestation`;
+# checkpoint signature reuses the same DSSE/ECDSA path as `attestation`;
 # the Merkle math below is a byte-for-byte port of
 # ``common.forensic.merkle`` (RFC 6962 §2.1.1). Keep the two in lockstep.
 
@@ -1647,14 +1674,12 @@ def _merkle_verify_inclusion(
 
 
 def _verify_checkpoint_signature(args: argparse.Namespace, envelope: dict):
-    """Verify a checkpoint DSSE envelope's ECDSA-P256 signature.
+    """Verify a checkpoint DSSE envelope's ECDSA signature.
 
     Returns ``(ok, payload_dict)``. ``ok`` is False (with a printed reason)
     on any structural or cryptographic failure.
     """
     from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
 
     if envelope.get("payloadType") != CHECKPOINT_PAYLOAD_TYPE:
         print(_red(f"  ✗ unexpected payloadType: {envelope.get('payloadType')!r}"))
@@ -1670,7 +1695,7 @@ def _verify_checkpoint_signature(args: argparse.Namespace, envelope: dict):
 
     signing_input = _dsse_pae(CHECKPOINT_PAYLOAD_TYPE, payload_bytes)
     try:
-        public_key.verify(signature_der, signing_input, ec.ECDSA(hashes.SHA256()))
+        public_key.verify(signature_der, signing_input, _ecdsa_algorithm(public_key))
     except InvalidSignature:
         print(_red("  ✗ checkpoint signature verification failed"))
         return False, {}
@@ -1903,8 +1928,8 @@ class _PublicKeyRing:
             except ValueError as exc:
                 print(f"Error: Could not parse PEM public key: {exc}", file=sys.stderr)
                 sys.exit(2)
-            if not isinstance(pinned, ec.EllipticCurvePublicKey):
-                print("Error: Public key is not an EC P-256 key.", file=sys.stderr)
+            if _ecdsa_algorithm(pinned) is None:
+                print(f"Error: Public key is not an EC {_EC_CURVE_NAMES} key.", file=sys.stderr)
                 sys.exit(2)
             self._pinned = pinned
             return
@@ -1926,13 +1951,14 @@ class _PublicKeyRing:
         jwk = self._jwks.get(kid) if isinstance(kid, str) else None
         if jwk is None:
             raise _BundleRejectError(artifact, f"signature keyid {kid!r} is not in the JWKS")
-        if jwk.get("kty") != "EC" or jwk.get("crv") != "P-256":
-            raise _BundleRejectError(artifact, f"JWKS key {kid!r} is not EC P-256")
+        curve = _ec_curve(jwk.get("crv"))
+        if jwk.get("kty") != "EC" or curve is None:
+            raise _BundleRejectError(artifact, f"JWKS key {kid!r} is not EC {_EC_CURVE_NAMES}")
         try:
             x = base64.urlsafe_b64decode(jwk["x"] + "=" * (-len(jwk["x"]) % 4))
             y = base64.urlsafe_b64decode(jwk["y"] + "=" * (-len(jwk["y"]) % 4))
             numbers = self._ec.EllipticCurvePublicNumbers(
-                x=int.from_bytes(x, "big"), y=int.from_bytes(y, "big"), curve=self._ec.SECP256R1()
+                x=int.from_bytes(x, "big"), y=int.from_bytes(y, "big"), curve=curve
             )
             return numbers.public_key()
         except (KeyError, TypeError, ValueError) as exc:
@@ -1948,8 +1974,6 @@ def _bundle_dsse_payload(
     re-canonicalization), and the payload is parsed only after it verifies.
     """
     from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
 
     if not isinstance(envelope, dict):
         raise _BundleRejectError(artifact, "envelope is not a JSON object")
@@ -1971,7 +1995,7 @@ def _bundle_dsse_payload(
         public_key.verify(
             signature_der,
             _dsse_pae(payload_type, payload_bytes),
-            ec.ECDSA(hashes.SHA256()),
+            _ecdsa_algorithm(public_key),
         )
     except (InvalidSignature, ValueError):
         raise _BundleRejectError(artifact, "signature does not verify") from None
@@ -2903,7 +2927,7 @@ def build_parser() -> argparse.ArgumentParser:
         "attestation",
         help="Verify a forensic attestation DSSE envelope",
         description=(
-            "Verify the ECDSA-P256 signature on an AI Identity forensic "
+            "Verify the ECDSA signature on an AI Identity forensic "
             "attestation envelope (DSSE + JCS). Requires the `cryptography` "
             "package (the `report` and `chain` commands do not)."
         ),
@@ -2920,7 +2944,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--pubkey",
         metavar="PEM",
         help=(
-            "Path to a PEM-encoded ECDSA P-256 public key. Use when you've "
+            "Path to a PEM-encoded ECDSA public key (P-256 or P-384). Use when you've "
             "pinned a specific verification key. Mutually exclusive with --jwks."
         ),
     )
@@ -2961,7 +2985,7 @@ def build_parser() -> argparse.ArgumentParser:
     incl_parser.add_argument(
         "--pubkey",
         metavar="PEM",
-        help="Path to a PEM-encoded ECDSA P-256 public key. Mutually exclusive with --jwks.",
+        help="Path to a PEM-encoded ECDSA public key (P-256 or P-384). Mutually exclusive with --jwks.",
     )
     incl_parser.add_argument(
         "--jwks",
@@ -3002,7 +3026,7 @@ def build_parser() -> argparse.ArgumentParser:
     bundle_parser.add_argument(
         "--pubkey",
         metavar="PEM",
-        help="Path to a pinned PEM ECDSA P-256 public key. Mutually exclusive with --jwks.",
+        help="Path to a pinned PEM ECDSA public key (P-256 or P-384). Mutually exclusive with --jwks.",
     )
     bundle_parser.add_argument(
         "--key",

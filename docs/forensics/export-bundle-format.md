@@ -161,7 +161,7 @@ attestation envelope:
 {
   "payloadType": "application/vnd.ai-identity.case-file-manifest+json",
   "payload": "<base64(JCS-canonical manifest JSON)>",
-  "signatures": [{"keyid": "<kms-key-version-path>", "sig": "<base64(DER ECDSA-P256)>"}]
+  "signatures": [{"keyid": "<kms-key-version-path>", "sig": "<base64(DER ECDSA)>"}]
 }
 ```
 
@@ -194,7 +194,8 @@ The decoded payload:
 
 Rules:
 
-- **Signature.** ECDSA P-256 over SHA-256, DER-encoded, base64 in the envelope,
+- **Signature.** ECDSA P-256 with SHA-256 or ECDSA P-384 with SHA-384, by the
+  curve of the signer key, DER-encoded, base64 in the envelope,
   over `PAE(payloadType, payload)`. It is made by a KMS forensic-signer key
   published in the JWKS, resolved by `keyid`, and there is exactly one
   signature. PAE binds the `payloadType`, so a manifest signature cannot be
@@ -271,8 +272,8 @@ distinct checkpoint covering at least one exported event. The format is
 section 3:
 
 - `payloadType` is `application/vnd.ai-identity.anchor-checkpoint+json`, with
-  exactly one signature: ECDSA P-256 / SHA-256 by the KMS forensic-signer key,
-  resolved by `keyid` against the JWKS.
+  exactly one signature: ECDSA P-256 / SHA-256 or P-384 / SHA-384 by the KMS
+  forensic-signer key, resolved by `keyid` against the JWKS.
 - The payload is JCS-canonical (RFC 8785) on the producer side. Its fields are
   `schema_version` (1), `org_id`, `tree_size`, `merkle_root`,
   `first_audit_id`, `last_audit_id`, `signed_at` and `signer_key_id`.
@@ -434,7 +435,7 @@ Given only the bundle and the JWKS:
    is absent, the bundle is pre-v1: continue per section 8.2.
 2. **Manifest.** Confirm `payloadType ==
    "application/vnd.ai-identity.case-file-manifest+json"` and that there is
-   exactly one signature. Resolve `keyid` in the JWKS to an EC P-256 key and
+   exactly one signature. Resolve `keyid` in the JWKS to an EC P-256 or P-384 key and
    verify the signature (section 4). Then check `schema_version` and `format`.
    Finally, confirm the inventory exactly matches the ZIP contents and every
    `sha256` matches.

@@ -223,14 +223,14 @@ ai-identity-verify attestation <file> (--pubkey <PEM> | --jwks <JSON>) [--verbos
 
 #### Description
 
-Verifies a forensic attestation DSSE (Dead Simple Signing Envelope). The envelope contains a payload and an ECDSA-P256 signature; the command verifies the signature against the supplied public key. The payload's `schema_version`, internal consistency, and `payloadType` are checked before the cryptographic verification step.
+Verifies a forensic attestation DSSE (Dead Simple Signing Envelope). The envelope contains a payload and an ECDSA signature (P-256 with SHA-256, or P-384 with SHA-384 since CLI 1.7.0); the command verifies the signature against the supplied public key. The payload's `schema_version`, internal consistency, and `payloadType` are checked before the cryptographic verification step.
 
 #### Flags
 
 | Flag | Type | Required | Description |
 |---|---|---|---|
 | `file` | string | yes | Path to a JSON file: either a bare DSSE envelope or the full `GET /api/v1/sessions/{id}/attestation` response (unwrapped automatically) |
-| `--pubkey` | string | one of | Path to a PEM-encoded ECDSA public key |
+| `--pubkey` | string | one of | Path to a PEM-encoded ECDSA public key (P-256 or P-384) |
 | `--jwks` | string | one of | Path to a JWKS file; the key is matched via the `kid` in the envelope |
 | `--verbose` | flag | no | Show detailed info including payload bytes and signature encoding |
 | `--json` | flag | no | Emit results in JSON instead of the human-readable format |

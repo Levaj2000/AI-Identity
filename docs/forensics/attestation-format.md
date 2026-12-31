@@ -126,8 +126,18 @@ applies only to the attestation envelope.
 
 ## Signing algorithm
 
-**ECDSA with curve P-256 and SHA-256** — matches the KMS key algorithm
-`EC_SIGN_P256_SHA256` provisioned in #261.
+**ECDSA**, with the digest fixed by the curve of the signing key:
+
+| Curve | Digest | KMS key algorithm | JWK `crv` / `alg` | Use |
+|---|---|---|---|---|
+| P-256 | SHA-256 | `EC_SIGN_P256_SHA256` | `P-256` / `ES256` | What the platform signs with today |
+| P-384 | SHA-384 | `EC_SIGN_P384_SHA384` | `P-384` / `ES384` | Accepted by the verifier since CLI 1.7.0 |
+
+A verifier takes the curve from the public key it trusts, never from the
+envelope, and rejects any other curve and any other digest. NIST
+[disallows new signatures](https://csrc.nist.gov/projects/crypto-transitions)
+on curves under 384 bits after 2027-12-31; verifying earlier P-256 signatures
+stays allowed.
 
 - **Signature encoding:** ASN.1 DER (as returned by GCP KMS
   `AsymmetricSign`). DSSE base64-encodes the DER bytes for transport.
@@ -182,8 +192,8 @@ following, failing closed on any mismatch:
    unexpected version — a verifier that silently accepts unknown
    versions defeats the purpose of versioning.
 3. **Signature check.** Reconstruct `PAE(payloadType, payload_bytes)`,
-   compute its SHA-256, verify the DER-encoded ECDSA signature against
-   the public key. On failure → REJECT.
+   hash it with the digest for the public key's curve, verify the
+   DER-encoded ECDSA signature against the public key. On failure → REJECT.
 4. **Chain check.** Walk the audit log rows in the committed range and
    compute the HMAC chain as described in
    [`common/audit/writer.py`](../../common/audit/writer.py):`verify_chain`.
