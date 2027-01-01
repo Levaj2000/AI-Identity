@@ -1368,15 +1368,14 @@ def _pae(payload_type: str, payload_bytes: bytes) -> bytes:
 
 
 def _local_ecdsa_signer(private_key: Any) -> Any:
-    """Wrap an in-memory P-256 private key as a (bytes) -> DER signature callable."""
+    """Wrap an in-memory P-256 or P-384 private key as a (bytes) -> DER signature callable."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    if not isinstance(private_key.curve, ec.SECP256R1):
-        raise ValueError("test signer requires a P-256 (SECP256R1) private key")
+    digest = {"secp256r1": hashes.SHA256, "secp384r1": hashes.SHA384}[private_key.curve.name]
 
     def _sign(message: bytes) -> bytes:
-        return private_key.sign(message, ec.ECDSA(hashes.SHA256()))
+        return private_key.sign(message, ec.ECDSA(digest()))
 
     return _sign
 
@@ -1411,6 +1410,8 @@ class TestAttestationVerification(unittest.TestCase):
     algorithm step for step (see its comment for what it mirrors).
     """
 
+    CURVE, CRV, ALG, COORD_BYTES = "SECP256R1", "P-256", "ES256", 32
+
     @classmethod
     def setUpClass(cls):
         import uuid
@@ -1433,7 +1434,7 @@ class TestAttestationVerification(unittest.TestCase):
 
         # Fresh keypair for the whole suite — the envelope and JWKS
         # always agree on key identity.
-        cls._private_key = ec.generate_private_key(ec.SECP256R1())
+        cls._private_key = ec.generate_private_key(getattr(ec, cls.CURVE)())
         cls._pub_pem = cls._private_key.public_key().public_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -1472,20 +1473,20 @@ class TestAttestationVerification(unittest.TestCase):
         return path
 
     def _write_jwks(self, kid: str, pub_pem: bytes) -> str:
-        """Build a minimal JWKS containing one EC P-256 entry."""
+        """Build a minimal JWKS containing one EC entry."""
         public_key = self._serialization.load_pem_public_key(pub_pem)
         nums = public_key.public_numbers()
-        x_b = nums.x.to_bytes(32, "big")
-        y_b = nums.y.to_bytes(32, "big")
+        x_b = nums.x.to_bytes(self.COORD_BYTES, "big")
+        y_b = nums.y.to_bytes(self.COORD_BYTES, "big")
         jwks = {
             "keys": [
                 {
                     "kty": "EC",
-                    "crv": "P-256",
+                    "crv": self.CRV,
                     "x": base64.urlsafe_b64encode(x_b).rstrip(b"=").decode(),
                     "y": base64.urlsafe_b64encode(y_b).rstrip(b"=").decode(),
                     "kid": kid,
-                    "alg": "ES256",
+                    "alg": self.ALG,
                     "use": "sig",
                 }
             ]
@@ -1940,12 +1941,14 @@ class TestInclusionProofVerification(unittest.TestCase):
     """`inclusion-proof` end to end: a signed checkpoint over a 4-leaf tree and
     RFC 6962 audit paths computed independently of the CLI."""
 
+    CURVE = "SECP256R1"
+
     @classmethod
     def setUpClass(cls) -> None:
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
 
-        private_key = ec.generate_private_key(ec.SECP256R1())
+        private_key = ec.generate_private_key(getattr(ec, cls.CURVE)())
         cls._signer = staticmethod(_local_ecdsa_signer(private_key))
         fd, cls._pem = tempfile.mkstemp(suffix=".pem")
         with os.fdopen(fd, "wb") as f:
@@ -2036,6 +2039,93 @@ class TestInclusionProofVerification(unittest.TestCase):
         code, out, _ = self._run(checkpoints, proofs)
         self.assertEqual(code, 1)
         self.assertIn("tree_size differs from the signed checkpoint", out)
+
+
+class TestAttestationVerificationP384(TestAttestationVerification):
+    """Every attestation case again, signed with P-384 / SHA-384."""
+
+    CURVE, CRV, ALG, COORD_BYTES = "SECP384R1", "P-384", "ES384", 48
+
+
+class TestInclusionProofVerificationP384(TestInclusionProofVerification):
+    """Every inclusion-proof case again, over a P-384 checkpoint."""
+
+    CURVE = "SECP384R1"
+
+
+@unittest.skipUnless(_have_cryptography(), "cryptography package not installed")
+class TestSupportedCurves(unittest.TestCase):
+    """What the verifier refuses: other curves, and a curve with the wrong digest."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def _attest(self, curve: str, digest: str, *, crv: str | None = None) -> tuple[int, str, str]:
+        """Sign an attestation with curve/digest and verify it, by JWKS if ``crv`` is given."""
+        import uuid
+        from datetime import datetime, timezone
+
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        key = ec.generate_private_key(getattr(ec, curve)())
+        now = datetime.now(timezone.utc)
+        payload = _AttestationPayloadV1(
+            session_id=uuid.uuid4(),
+            org_id=uuid.uuid4(),
+            evidence_chain_hash="ab" * 32,
+            first_audit_id=1,
+            last_audit_id=2,
+            event_count=2,
+            session_start=now,
+            session_end=now,
+            signed_at=now,
+            signer_key_id="k1",
+        )
+        algorithm = ec.ECDSA(getattr(hashes, digest)())
+        envelope = _sign_payload(payload, lambda message: key.sign(message, algorithm))
+        path = os.path.join(self._tmp.name, "envelope.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(envelope, f)
+        key_path = os.path.join(self._tmp.name, "key")
+        if crv is None:
+            flag = "--pubkey"
+            data = key.public_key().public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+        else:
+            flag = "--jwks"
+            nums, size = key.public_key().public_numbers(), (key.curve.key_size + 7) // 8
+            x, y = (
+                base64.urlsafe_b64encode(n.to_bytes(size, "big")).rstrip(b"=").decode()
+                for n in (nums.x, nums.y)
+            )
+            jwk = {"kty": "EC", "crv": crv, "x": x, "y": y, "kid": "k1"}
+            data = json.dumps({"keys": [jwk]}).encode()
+        with open(key_path, "wb") as f:
+            f.write(data)
+        return _run_cmd(["--no-color", "attestation", path, flag, key_path])
+
+    def test_control_both_curves_verify(self):
+        for args in (("SECP256R1", "SHA256", "P-256"), ("SECP384R1", "SHA384", "P-384")):
+            curve, digest, crv = args
+            self.assertEqual(self._attest(curve, digest)[0], 0, args)
+            self.assertEqual(self._attest(curve, digest, crv=crv)[0], 0, args)
+
+    def test_curve_with_the_other_digest_is_invalid(self):
+        for curve, digest in (("SECP384R1", "SHA256"), ("SECP256R1", "SHA384")):
+            code, out, _ = self._attest(curve, digest)
+            self.assertEqual(code, 1)
+            self.assertIn("INVALID", out)
+
+    def test_other_curve_is_refused(self):
+        code, _, err = self._attest("SECP521R1", "SHA512")
+        self.assertEqual(code, 2)
+        self.assertIn("not an EC P-256 or P-384 key", err)
+        code, _, err = self._attest("SECP521R1", "SHA512", crv="P-521")
+        self.assertEqual(code, 1)
+        self.assertIn("not an EC P-256 or P-384 key", err)
 
 
 if __name__ == "__main__":

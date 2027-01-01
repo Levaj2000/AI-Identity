@@ -169,6 +169,8 @@ AI Identity - Case File Bundle Verification
   anchored hashes, so it is never `VERIFIED`. The platform has signed `manifest.json`
   since 2026-09-30, so current exports are v1. A bundle issued before that date, or an
   export whose scope carries no org, still reads as pre-v1.
+- **Formats v1 and v2.** v1 bundles carry P-256 signatures only. v2 bundles may also
+  carry P-384 and need CLI 1.7.0 or later. A P-384 signature in a v1 bundle is rejected.
 - **Scopes.** Only an `org` export claims completeness. `agent` and `incident` exports
   are slices: a sequence gap there is other activity, not a deletion.
 - **Machine-readable output.** `--json` gives a `result` of `verified`, `rejected` or
@@ -181,7 +183,7 @@ AI Identity - Case File Bundle Verification
 
 ### `attestation` — Verify a Forensic Attestation Envelope
 
-Verifies the ECDSA-P256 signature on a forensic attestation DSSE
+Verifies the ECDSA signature (P-256 or P-384) on a forensic attestation DSSE
 envelope. Accepts either the bare envelope or the full response body of
 `GET /api/v1/sessions/{session_id}/attestation` saved to a file (the
 envelope is unwrapped from its `envelope` field automatically). This is the
@@ -205,7 +207,8 @@ python ai_identity_verify.py attestation envelope.json --jwks keys.json
 3. `schema_version == 1` (rejects v2+ loudly rather than silently)
 4. `(first_audit_id, last_audit_id, event_count)` are consistent
 5. Reconstructs the DSSE pre-authentication encoding and verifies the
-   ECDSA-P256 signature against the supplied public key
+   ECDSA signature against the supplied public key: SHA-256 for a P-256 key,
+   SHA-384 for a P-384 key (CLI 1.7.0 and later). Any other curve is refused
 
 **Example output (valid):**
 ```

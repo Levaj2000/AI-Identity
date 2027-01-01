@@ -99,11 +99,14 @@ class _WitnessServer:
 
 @unittest.skipUnless(_have_cryptography(), "cryptography package not installed")
 class TestBundleVerification(unittest.TestCase):
+    CURVE, CRV, COORD_BYTES = "SECP256R1", "P-256", 32
+    FORMAT = "ai-identity-case-file/v1"
+
     @classmethod
     def setUpClass(cls):
         from cryptography.hazmat.primitives.asymmetric import ec
 
-        cls.private_key = ec.generate_private_key(ec.SECP256R1())
+        cls.private_key = ec.generate_private_key(getattr(ec, cls.CURVE)())
         cls.signer = staticmethod(_local_ecdsa_signer(cls.private_key))
         cls.tmp = tempfile.mkdtemp()
         nums = cls.private_key.public_key().public_numbers()
@@ -115,12 +118,14 @@ class TestBundleVerification(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    @staticmethod
-    def _jwk(nums: Any, kid: str) -> dict[str, Any]:
+    @classmethod
+    def _jwk(cls, nums: Any, kid: str) -> dict[str, Any]:
         def b64(n: int) -> str:
-            return base64.urlsafe_b64encode(n.to_bytes(32, "big")).rstrip(b"=").decode()
+            return (
+                base64.urlsafe_b64encode(n.to_bytes(cls.COORD_BYTES, "big")).rstrip(b"=").decode()
+            )
 
-        return {"kty": "EC", "crv": "P-256", "x": b64(nums.x), "y": b64(nums.y), "kid": kid}
+        return {"kty": "EC", "crv": cls.CRV, "x": b64(nums.x), "y": b64(nums.y), "kid": kid}
 
     # -- Bundle factory ---------------------------------------------------
 
@@ -167,7 +172,7 @@ class TestBundleVerification(unittest.TestCase):
         proofs_doc = parts.get(PROOFS)
         return {
             "schema_version": 1,
-            "format": "ai-identity-case-file/v1",
+            "format": self.FORMAT,
             "bundle_id": "b-0001",
             "generated_at": "2026-09-29T15:04:11Z",
             "generator": "test-builder",
@@ -240,7 +245,7 @@ class TestBundleVerification(unittest.TestCase):
         code, result, err = self._run(self._zip(self._files(self._parts())))
         self.assertEqual(code, 0, err)
         self.assertEqual(result["result"], "verified")
-        self.assertEqual(result["format"], "ai-identity-case-file/v1")
+        self.assertEqual(result["format"], self.FORMAT)
         p, k, w = (result["tiers"][t] for t in ("P", "K", "W"))
         self.assertEqual(p["outcome"], "VERIFIED")
         self.assertEqual((p["anchored"], p["pending"], p["tombstoned"]), (6, 0, 0))
@@ -253,7 +258,7 @@ class TestBundleVerification(unittest.TestCase):
         path = self._zip(self._files(self._parts()))
         code, out, _ = _run_cmd(["--no-color", "bundle", path, "--jwks", self.jwks_path])
         self.assertEqual(code, 0)
-        self.assertIn("manifest signature valid", out)
+        self.assertIn(f"{self.FORMAT} (manifest signature valid)", out)
         self.assertIn("Tier P:   VERIFIED     6 anchored, 0 pending, 0 tombstoned", out)
         self.assertIn("Tier K:   VERIFIED     6/6 rows under supplied keys", out)
         self.assertIn("Tier W:   UNAVAILABLE", out)
@@ -343,7 +348,7 @@ class TestBundleVerification(unittest.TestCase):
     def test_manifest_signed_by_another_key_rejected(self):
         from cryptography.hazmat.primitives.asymmetric import ec
 
-        other = _local_ecdsa_signer(ec.generate_private_key(ec.SECP256R1()))
+        other = _local_ecdsa_signer(ec.generate_private_key(getattr(ec, self.CURVE)()))
         parts = self._parts()
         files = self._files(parts, manifest=False)
         files["manifest.json"] = self._envelope(
@@ -361,6 +366,14 @@ class TestBundleVerification(unittest.TestCase):
         del files[TOMBSTONES]
         self._assert_rejected(files, "P", "listed in the manifest but missing")
 
+    def test_v2_label_verifies_on_either_curve(self):
+        files = self._files(
+            self._parts(), edit=lambda m: m.update(format="ai-identity-case-file/v2")
+        )
+        code, result, err = self._run(self._zip(files))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(result["format"], "ai-identity-case-file/v2")
+
     def test_stripping_manifest_reads_as_pre_v1_never_verified(self):
         files = self._files(self._parts())
         del files["manifest.json"]
@@ -372,8 +385,10 @@ class TestBundleVerification(unittest.TestCase):
 
     def test_unknown_format_and_schema_version_rejected(self):
         parts = self._parts()
-        files = self._files(parts, edit=lambda m: m.update(format="ai-identity-case-file/v2"))
+        files = self._files(parts, edit=lambda m: m.update(format="ai-identity-case-file/v3"))
         self._assert_rejected(files, "P", "this verifier understands 'ai-identity-case-file/v1'")
+        files = self._files(parts, edit=lambda m: m.update(format=["x"]))
+        self._assert_rejected(files, "P", "format ['x']")
         files = self._files(parts, edit=lambda m: m.update(schema_version=2))
         self._assert_rejected(files, "P", "schema_version 2")
 
@@ -636,6 +651,85 @@ class TestBundleVerification(unittest.TestCase):
         code, _, err = _run_cmd(["bundle", "/nonexistent/bundle.zip", "--jwks", self.jwks_path])
         self.assertEqual(code, 2)
         self.assertIn("Bundle not found", err)
+
+
+class TestBundleVerificationP384(TestBundleVerification):
+    """Every bundle case again, signed with P-384 / SHA-384, plus the key change itself."""
+
+    CURVE, CRV, COORD_BYTES = "SECP384R1", "P-384", 48
+    FORMAT = "ai-identity-case-file/v2"
+
+    def _run_with_jwks(self, files: dict[str, bytes], *jwks: dict[str, Any]):
+        path = os.path.join(self.tmp, "other-jwks.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"keys": list(jwks)}, f)
+        code, out, err = _run_cmd(
+            ["--json", "bundle", self._zip(files), "--jwks", path], env_key=TEST_HMAC_KEY
+        )
+        return code, json.loads(out), err
+
+    def test_p384_manifest_labeled_v1_rejected(self):
+        """v1 promises P-256, so a v1 bundle always verifies with CLI 1.6.0 too."""
+        files = self._files(
+            self._parts(), edit=lambda m: m.update(format="ai-identity-case-file/v1")
+        )
+        result = self._assert_rejected(files, "P", "allows only P-256")
+        self.assertEqual(result["tiers"]["P"]["artifact"], "manifest.json")
+
+    def test_p256_manifest_with_a_p384_checkpoint_needs_v2(self):
+        """Both ways a P-384 checkpoint can be shipped: anchoring rows, and a pruned gap."""
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        new = ec.generate_private_key(ec.SECP256R1())
+        jwks = (
+            self._jwk(self.private_key.public_key().public_numbers(), KID),
+            TestBundleVerification._jwk(new.public_key().public_numbers(), "local:p256"),
+        )
+        for only_tombstones in (False, True):
+            for fmt, expected in (("v1", 1), ("v2", 0)):
+                parts = self._parts(count=8, prune=(3,))
+                if only_tombstones:
+                    del parts[CHECKPOINTS], parts[PROOFS]
+                files = self._files(parts, manifest=False)
+                payload = self._manifest_payload(files, parts)
+                payload.update(format=f"ai-identity-case-file/{fmt}", signer_key_id="local:p256")
+                manifest = json.loads(
+                    self._envelope(MANIFEST_TYPE, payload, signer=_local_ecdsa_signer(new))
+                )
+                manifest["signatures"][0]["keyid"] = "local:p256"
+                files["manifest.json"] = json.dumps(manifest).encode()
+                code, result, _ = self._run_with_jwks(files, *jwks)
+                self.assertEqual(code, expected, (only_tombstones, fmt, result["tiers"]["P"]))
+                if expected:
+                    self.assertIn("allows only P-256", result["tiers"]["P"]["reason"])
+
+    def test_p256_checkpoint_beside_a_p384_manifest_verifies(self):
+        """A Case File exported after the signer moved still holds older checkpoints."""
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        old = ec.generate_private_key(ec.SECP256R1())
+        parts = self._parts()
+        entry = parts[CHECKPOINTS][0]["envelope"]
+        payload = base64.b64decode(entry["payload"])
+        sig = _local_ecdsa_signer(old)(_pae(entry["payloadType"], payload))
+        entry["signatures"] = [{"keyid": KID, "sig": base64.b64encode(sig).decode("ascii")}]
+
+        files = self._files(parts, edit=lambda p: p.update(signer_key_id="local:new"))
+        manifest = json.loads(files["manifest.json"])
+        manifest["signatures"][0]["keyid"] = "local:new"
+        files["manifest.json"] = json.dumps(manifest).encode()
+
+        old_jwk = TestBundleVerification._jwk(old.public_key().public_numbers(), KID)
+        new_jwk = self._jwk(self.private_key.public_key().public_numbers(), "local:new")
+        code, result, err = self._run_with_jwks(files, old_jwk, new_jwk)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(result["tiers"]["P"]["outcome"], "VERIFIED", result["tiers"])
+
+    def test_unsupported_curve_in_jwks_rejected(self):
+        jwk = self._jwk(self.private_key.public_key().public_numbers(), KID)
+        code, result, _ = self._run_with_jwks(self._files(self._parts()), {**jwk, "crv": "P-521"})
+        self.assertEqual(code, 1)
+        self.assertIn("is not EC P-256 or P-384", result["tiers"]["P"]["reason"])
 
 
 class TestBundleWithoutCryptography(unittest.TestCase):

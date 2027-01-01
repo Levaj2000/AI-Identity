@@ -1,4 +1,4 @@
-# AI Identity Case File bundle format (v1)
+# AI Identity Case File bundle format (v1 and v2)
 
 **Status:** Implemented. The verifier side shipped in CLI 1.6.0: the
 `bundle` command, the standalone-command rules and the online witness check
@@ -6,9 +6,13 @@
 bundle endpoint signs `manifest.json` and embeds CLI 1.6.0, and the README and
 `verify.command` run `bundle`. An export whose scope carries no org still has
 no manifest and reads as pre-v1 (section 8.2), as do all bundles issued
-before that date.
+before that date. Format v2, which allows P-384 signatures, is accepted from
+CLI 1.7.0; the platform signs with P-256 and issues v1 today.
 **Owner:** CTO
-**Last reviewed:** 2026-09-30
+**Last reviewed:** 2026-12-31
+
+v2 is v1 plus one rule, the signature curves in section 8.1. Everything else
+here applies to both, and "v1" elsewhere in this document means either.
 
 "Self-contained exports" appears in product and strategy copy, but until now it
 has not been defined precisely enough to test. This document is the contract
@@ -161,7 +165,7 @@ attestation envelope:
 {
   "payloadType": "application/vnd.ai-identity.case-file-manifest+json",
   "payload": "<base64(JCS-canonical manifest JSON)>",
-  "signatures": [{"keyid": "<kms-key-version-path>", "sig": "<base64(DER ECDSA-P256)>"}]
+  "signatures": [{"keyid": "<kms-key-version-path>", "sig": "<base64(DER ECDSA)>"}]
 }
 ```
 
@@ -194,7 +198,8 @@ The decoded payload:
 
 Rules:
 
-- **Signature.** ECDSA P-256 over SHA-256, DER-encoded, base64 in the envelope,
+- **Signature.** ECDSA P-256 with SHA-256 or, in format v2 only, ECDSA P-384
+  with SHA-384, by the curve of the signer key, DER-encoded, base64 in the envelope,
   over `PAE(payloadType, payload)`. It is made by a KMS forensic-signer key
   published in the JWKS, resolved by `keyid`, and there is exactly one
   signature. PAE binds the `payloadType`, so a manifest signature cannot be
@@ -271,8 +276,8 @@ distinct checkpoint covering at least one exported event. The format is
 section 3:
 
 - `payloadType` is `application/vnd.ai-identity.anchor-checkpoint+json`, with
-  exactly one signature: ECDSA P-256 / SHA-256 by the KMS forensic-signer key,
-  resolved by `keyid` against the JWKS.
+  exactly one signature: ECDSA P-256 / SHA-256 or, in a v2 bundle, P-384 /
+  SHA-384 by the KMS forensic-signer key, resolved by `keyid` against the JWKS.
 - The payload is JCS-canonical (RFC 8785) on the producer side. Its fields are
   `schema_version` (1), `org_id`, `tree_size`, `merkle_root`,
   `first_audit_id`, `last_audit_id`, `signed_at` and `signer_key_id`.
@@ -434,8 +439,9 @@ Given only the bundle and the JWKS:
    is absent, the bundle is pre-v1: continue per section 8.2.
 2. **Manifest.** Confirm `payloadType ==
    "application/vnd.ai-identity.case-file-manifest+json"` and that there is
-   exactly one signature. Resolve `keyid` in the JWKS to an EC P-256 key and
-   verify the signature (section 4). Then check `schema_version` and `format`.
+   exactly one signature. Resolve `keyid` in the JWKS to an EC P-256 or P-384
+   key and verify the signature (section 4). Then check `schema_version` and
+   `format`, and that `format` allows the key's curve (section 8.1).
    Finally, confirm the inventory exactly matches the ZIP contents and every
    `sha256` matches.
 3. **Cross-binding.** Check the manifest's `org_id`, `scope`, `range` and
@@ -443,7 +449,7 @@ Given only the bundle and the JWKS:
    known.
 4. **Checkpoints.** For each entry in `evidence-anchor/checkpoints.json`:
    - `payloadType` is the checkpoint type, with exactly one signature
-   - `keyid` resolves in the JWKS
+   - `keyid` resolves in the JWKS, to a key on a curve `format` allows
    - the signature verifies
    - the payload's `schema_version == 1`
    - the payload's `merkle_root` equals the entry's `merkle_root`
@@ -589,10 +595,25 @@ Whoever collects a bundle for long-term holding SHOULD, at collection:
 
 ### 8.1 Format and verifier versions
 
-- **Format identifier.** The bundle format identifier is
-  `ai-identity-case-file/v1`, in the manifest's `format` field. A major
-  version bump is a breaking change. A verifier MUST fail loudly on an unknown
-  version and never accept silently.
+- **Format identifier.** The bundle format identifier is in the manifest's
+  `format` field. A major version bump is a breaking change. A verifier MUST
+  fail loudly on an unknown version and never accept silently.
+
+  | `format` | Signature curves allowed | Verifier |
+  |---|---|---|
+  | `ai-identity-case-file/v1` | P-256 | CLI 1.6.0 or later |
+  | `ai-identity-case-file/v2` | P-256 and P-384 | CLI 1.7.0 or later |
+
+- **Which label a bundle gets.** The curves are those of the manifest and of
+  every checkpoint shipped in `evidence-anchor/` or `retention/`. If any of
+  them is P-384, the bundle MUST be labeled v2, and a verifier MUST reject a
+  P-384 signature it checks in a v1 bundle. A producer SHOULD keep issuing v1
+  while every signature is P-256, so holders of CLI 1.6.0 can still verify it.
+  A v2 bundle may mix curves: after the signing key moves, older checkpoints
+  stay on P-256.
+- **What CLI 1.6.0 says about v2.** It checks the manifest signature before the
+  label, so a P-384 manifest is rejected as "not EC P-256" rather than as an
+  unknown format. The fix is the same: use CLI 1.7.0 or later.
 - **Signed envelopes.** The manifest, checkpoints and attestations each carry
   their own `schema_version`, and verifiers reject unknown values. The bundle
   format does not re-version them.
